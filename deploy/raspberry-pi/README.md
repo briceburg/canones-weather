@@ -89,6 +89,24 @@ successful collector export includes recovered observations.
 See [outages and recovery](../../docs/station.md#outages-and-recovery) for
 coverage, provenance, and measurement limitations.
 
+## Replay a saved SD capture
+
+Use an off-device SQLite backup and a directory containing the gateway's saved
+`get_sdmmc_info` response as `sd-info.json` alongside the original CSV filenames.
+From the repository root, run:
+
+```sh
+uv run --locked --group station python -m canones_weather.recover \
+  --replay tmp/pilot-backup.sdb tmp/sd-capture
+```
+
+Add `--mask FIRST LAST` to simulate an outage across an inclusive range of
+five-minute interval ends. Supply ISO 8601 timestamps with offsets. The range
+must fit inside the closed 31-day recovery window in the backup. Replay uses
+the live recovery parser and matcher. It reports proposed rows with original
+sample timestamps, unfilled interval ends, and failed files. It opens the
+backup read-only and reads the saved files without contacting the gateway.
+
 ## Inspect the pilot in the local dashboard
 
 ```sh

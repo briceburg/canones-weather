@@ -63,7 +63,9 @@ def test_recovery_preserves_existing_rows_units_and_atomic_provenance(tmp_path):
         collector.addRecord([record(START), record(START + 1200)])
     with recover.RecoveryManager.open(database) as manager:
         original = manager.getRecord(START)
-        missing = recover.missing_intervals(manager, START + 3600)
+        missing = recover.missing_intervals(
+            manager.genSql, manager.first_timestamp, manager.last_timestamp, START + 3600
+        )
         planned = recover.plan_recovery([recover.sd_records("202611A.csv", body, ZONE, missing)])
         assert [row["dateTime"] for row in planned] == [START + 300, START + 600]
         # A live record arriving after planning must win the insert race.
@@ -81,7 +83,9 @@ def test_recovery_preserves_existing_rows_units_and_atomic_provenance(tmp_path):
         assert manager.getRecord(START) == original
         assert manager.getRecord(START + 300)["outTemp"] == 7
         assert list(manager.genSql("SELECT * FROM canones_recovery")) == [(START + 600, START + 626, "202611A.csv")]
-        missing = recover.missing_intervals(manager, START + 3600)
+        missing = recover.missing_intervals(
+            manager.genSql, manager.first_timestamp, manager.last_timestamp, START + 3600
+        )
         assert not list(recover.sd_records("202611A.csv", body, ZONE, missing))
 
         # A provenance insert failure must also roll back the archive and summary writes.
@@ -216,3 +220,36 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
             START + 331,
             next((tmp_path / "recovery").glob("202611Allsensors_B-*.csv")).name,
         )
+
+
+def test_offline_replay_masks_an_interval_without_writing_archive(tmp_path):
+    archive = tmp_path / "backup.sdb"
+    database = {"driver": "weedb.sqlite", "database_name": str(archive)}
+    with weewx.manager.DaySummaryManager.open_with_create(
+        database, schema=weewx.schemas.wview_extended.schema
+    ) as manager:
+        manager.addRecord([record(START + step * 300) for step in range(4)])
+    files = {
+        "202611A.csv": sd_file([(START + 360, {})]),
+        "202611Allsensors_A.csv": sd_file([(START + 363, {})], auxiliary=True),
+    }
+    for name, body in files.items():
+        (tmp_path / name).write_bytes(body)
+    (tmp_path / "sd-info.json").write_text(
+        json.dumps(
+            {
+                "sd_status": "normal",
+                "info": {"Interval": "5"},
+                "file_list": [{"name": name, "type": "file"} for name in files],
+            }
+        )
+    )
+    before = archive.read_bytes()
+    assert not recover.replay(archive, tmp_path)["records"]
+    replay = recover.replay(archive, tmp_path, mask=(START + 300, START + 600))
+    assert replay["dry_run"] and replay["inserted"] == 0
+    assert replay["unfilled"] == [START + 600]
+    assert replay["records"][0]["dateTime"] == START + 300
+    assert replay["records"][0]["extraTemp1"] == pytest.approx(-5)
+    assert replay["records"][0]["_logged_at"] == START + 386
+    assert archive.read_bytes() == before

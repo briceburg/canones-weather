@@ -10,8 +10,10 @@ import logging
 import math
 import os
 import re
+import sqlite3
 import time
 from collections import Counter
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -122,16 +124,19 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
             }
 
 
-def missing_intervals(manager, now):
+def missing_intervals(query, first, last, now, *, mask=None):
     """Find holes within existing pilot history and away from the live boundary."""
-    if manager.first_timestamp is None:
+    if first is None:
         return set()
-    start = max(manager.first_timestamp + 1, manager.last_timestamp - LOOKBACK)
-    stop = min(manager.last_timestamp - INTERVAL, int(now // INTERVAL) * INTERVAL - 2 * INTERVAL)
+    start = max(first + 1, last - LOOKBACK)
+    stop = min(last - INTERVAL, int(now // INTERVAL) * INTERVAL - 2 * INTERVAL)
     start = (start + INTERVAL - 1) // INTERVAL * INTERVAL
-    existing = {
-        row[0] for row in manager.genSql("SELECT dateTime FROM archive WHERE dateTime BETWEEN ? AND ?", (start, stop))
-    }
+    if mask is not None:
+        begin, end = mask
+        if not start <= begin <= end <= stop:
+            raise ValueError("Simulated gap must fit inside the closed 31-day recovery window")
+        return set(range(begin, end + 1, INTERVAL))
+    existing = {row[0] for row in query("SELECT dateTime FROM archive WHERE dateTime BETWEEN ? AND ?", (start, stop))}
     return set(range(start, stop + 1, INTERVAL)) - existing
 
 
@@ -231,8 +236,13 @@ def run(config, *, dry_run=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if manager.first_timestamp is None or current["deployment"]["dataset_id"] != f"pilot-{manager.first_timestamp}":
             raise ValueError("Recovery archive does not match the published pilot dataset")
-        missing = missing_intervals(manager, time.time())
-        records, failures, off_grid_minutes = read_candidates(host, address.hostname, missing, zone, cache)
+        missing = missing_intervals(manager.genSql, manager.first_timestamp, manager.last_timestamp, time.time())
+
+        def read_file(name):
+            base = f"http://{host}" if name == "get_sdmmc_info" else f"http://{address.hostname}:81"
+            return download(f"{base}/{name}")
+
+        records, failures, off_grid_minutes = read_candidates(read_file, missing, zone, cache=cache)
         inserted = 0 if dry_run else apply_recovery(manager, records)
         return {
             "candidates": len(records),
@@ -243,7 +253,7 @@ def run(config, *, dry_run=False):
         }
 
 
-def read_candidates(host, hostname, missing, zone, cache):
+def read_candidates(read_file, missing, zone, *, cache=None):
     if not missing:
         return [], [], Counter()
     months = {
@@ -251,7 +261,7 @@ def read_candidates(host, hostname, missing, zone, cache):
         for stamp in missing
         for offset in (-MAX_ALIGNMENT_SECONDS, MAX_ALIGNMENT_SECONDS)
     }
-    info = json.loads(download(f"http://{host}/get_sdmmc_info"))
+    info = json.loads(read_file("get_sdmmc_info"))
     if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
         raise ValueError("A healthy SD card with five-minute logging is required")
     snapshots, failures = {}, []
@@ -262,7 +272,7 @@ def read_candidates(host, hostname, missing, zone, cache):
         if item.get("type") != "file" or not FILE_NAME.fullmatch(name) or name[:6] not in months:
             continue
         try:
-            body = download(f"http://{hostname}:81/{name}")
+            body = read_file(name)
             downloaded += len(body)
             if downloaded > MAX_BYTES:
                 raise ValueError("SD recovery batch exceeds the download limit")
@@ -271,8 +281,8 @@ def read_candidates(host, hostname, missing, zone, cache):
             # The first header/data lines identify one append-only log generation.
             prefix = b"\n".join(body.splitlines()[:2])
             cache_name = name[:-4] + "-" + hashlib.sha256(prefix).hexdigest()[:16] + ".csv"
-            cached = cache / cache_name
-            previous = cached.read_bytes() if cached.exists() else b""
+            cached = cache / cache_name if cache is not None else None
+            previous = cached.read_bytes() if cached is not None and cached.exists() else b""
             if not body.startswith(previous):
                 raise ValueError("Previously validated SD history was rewritten or truncated")
             file_phases = Counter()
@@ -281,7 +291,7 @@ def read_candidates(host, hostname, missing, zone, cache):
                     cache_name, body, zone, missing, off_grid_minutes=None if "Allsensors_" in name else file_phases
                 )
             )
-            if body != previous:
+            if cached is not None and body != previous:
                 temporary = cached.with_suffix(".tmp")
                 temporary.write_bytes(body)
                 temporary.replace(cached)
@@ -306,13 +316,63 @@ def read_candidates(host, hostname, missing, zone, cache):
     return records, failures, off_grid_minutes
 
 
+def replay(archive, sd_directory, *, mask=None):
+    """Plan recovery with a read-only archive copy and a captured SD inventory."""
+
+    def read_file(name):
+        path = sd_directory / ("sd-info.json" if name == "get_sdmmc_info" else name)
+        with path.open("rb") as stream:
+            return stream.read(MAX_BYTES + 1)
+
+    zone = ZoneInfo(load_station()["timezone"])
+    with closing(sqlite3.connect(f"{archive.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+        first, last = connection.execute(
+            "SELECT (SELECT MIN(dateTime) FROM archive), (SELECT MAX(dateTime) FROM archive)"
+        ).fetchone()
+        if last is None:
+            raise ValueError("Replay requires a nonempty archive backup")
+        # Use the saved archive boundary so a replay does not depend on when it is run.
+        missing = missing_intervals(connection.execute, first, last, last + INTERVAL, mask=mask)
+    records, failures, off_grid_minutes = read_candidates(read_file, missing, zone)
+    return {
+        "dry_run": True,
+        "inserted": 0,
+        "candidates": len(records),
+        "records": records,
+        "unfilled": sorted(missing - {row["dateTime"] for row in records}),
+        "failed_files": failures,
+        "sd_rows_by_off_grid_minute": dict(sorted(off_grid_minutes.items())),
+    }
+
+
+def archive_stamp(value):
+    try:
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is not None and stamp.timestamp() % INTERVAL == 0:
+            return int(stamp.timestamp())
+    except (ValueError, OverflowError, OSError):
+        pass
+    raise argparse.ArgumentTypeError("expected an ISO 8601 five-minute archive timestamp with an offset")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path, help="Installed WeeWX configuration")
+    parser.add_argument("config", type=Path, nargs="?", help="Installed WeeWX configuration")
     parser.add_argument("--dry-run", action="store_true", help="Validate and report without inserting archive rows")
+    parser.add_argument("--replay", type=Path, nargs=2, metavar=("ARCHIVE", "SD_DIR"), help="Plan from a saved capture")
+    parser.add_argument(
+        "--mask", type=archive_stamp, nargs=2, metavar=("FIRST", "LAST"), help="Simulate missing intervals"
+    )
     args = parser.parse_args()
+    if bool(args.config) == bool(args.replay):
+        parser.error("provide either a WeeWX config or --replay ARCHIVE SD_DIR")
+    if args.mask and not args.replay:
+        parser.error("--mask requires --replay")
     logging.basicConfig(level=logging.INFO)
-    result = run(ConfigObj(str(args.config)), dry_run=args.dry_run)
+    if args.replay:
+        result = replay(*args.replay, mask=args.mask)
+    else:
+        result = run(ConfigObj(str(args.config)), dry_run=args.dry_run)
     print(json.dumps(result))
     return bool(result["failed_files"])
 
