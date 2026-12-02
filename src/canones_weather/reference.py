@@ -6,7 +6,9 @@ import math
 import os
 import sys
 from datetime import date, datetime, time, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from time import sleep
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -119,6 +121,7 @@ USCRN_HOURLY_FIELDS = (
 )
 AEMET_DAILY_URL = "https://opendata.aemet.es/opendata/api/valores/climatologicos/diarios/datos"
 AEMET_ARCHIVE_START = date(2020, 9, 1)
+AEMET_OVERLAP = timedelta(days=14)
 FIELDS = {"TMIN": "temperature_min_c", "TMAX": "temperature_max_c", "PRCP": "rain_mm"}
 ADDITIONAL_FIELDS = ("wind_speed_m_s", "humidity_pct")
 
@@ -355,6 +358,59 @@ def aemet_rows(records, station_id, start, end):
     return rows
 
 
+def aemet_download(url, *, api_key=None):
+    for delay in (5, 15, None):
+        try:
+            return download(url, api_key=api_key) if api_key else download(url)
+        except HTTPError as error:
+            if error.code != 429 or delay is None:
+                raise
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            if retry_after:
+                if retry_after.isdecimal():
+                    delay = int(retry_after)
+                else:
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                    except (TypeError, ValueError):
+                        raise error from None
+                if delay > 60:
+                    raise
+            sleep(max(1, delay))
+
+
+def aemet_history(previous, station_id):
+    source = previous["source"]
+    if (previous.get("schema_version"), previous.get("kind"), source.get("id"), source.get("station_id")) != (
+        1,
+        "reference",
+        "soller",
+        station_id,
+    ):
+        raise ValueError("Published history does not match the Sóller reference")
+    rows = {}
+    expected = date.fromisoformat(previous["start_date"])
+    for row in previous["daily"]:
+        day = date.fromisoformat(row["at"][:10])
+        if day != expected:
+            raise ValueError("Invalid reporting calendar in published Sóller history")
+        expected += timedelta(days=1)
+        values = {field: row[field] for field in (*FIELDS.values(), *ADDITIONAL_FIELDS) if row.get(field) is not None}
+        if values:
+            if not all(math.isfinite(value) for value in values.values()):
+                raise ValueError("Invalid observation in published Sóller history")
+            validate_ranges(values)
+            if row.get("precipitation_trace") and values.get("rain_mm") == 0:
+                values["precipitation_trace"] = True
+            rows[day] = values
+    if not rows or max(rows).isoformat() != previous["available_through"]:
+        raise ValueError("Published Sóller coverage does not match its observations")
+    return rows, source["download_urls"]
+
+
 def aemet_reference(station_id, start, end):
     key = os.environ.get("AEMET_API_KEY")
     if not key:
@@ -365,7 +421,7 @@ def aemet_reference(station_id, start, end):
         stop = min(end, start + timedelta(days=179))
         url = f"{AEMET_DAILY_URL}/fechaini/{start}T00:00:00UTC/fechafin/{stop}T23:59:59UTC/estacion/{station_id}"
         try:
-            reply = json.loads(download(url, api_key=key))
+            reply = json.loads(aemet_download(url, api_key=key))
         except HTTPError as error:
             if error.code != 404:
                 raise
@@ -378,7 +434,7 @@ def aemet_reference(station_id, start, end):
         address = urlsplit(data_url)
         if (address.scheme, address.netloc) != ("https", "opendata.aemet.es"):
             raise ValueError("Unexpected AEMET download origin")
-        window = aemet_rows(json.loads(download(data_url)), station_id, start, stop)
+        window = aemet_rows(json.loads(aemet_download(data_url)), station_id, start, stop)
         if not window:
             raise ValueError(f"Empty AEMET date window starting {start}")
         rows.update(window)
@@ -484,7 +540,18 @@ def fetch_reference(key, args):
             notes="NOAA USCRN daily01 observations. Dates retain the station's local standard time calendar.",
         )
     elif provider == "AEMET":
-        rows, urls = aemet_reference(station["station_id"], start, end)
+        previous = getattr(args, "soller_history", None)
+        if previous is None:
+            rows, urls = aemet_reference(station["station_id"], start, end)
+        else:
+            rows, urls = aemet_history(previous, station["station_id"])
+            since = max(min(rows), max(rows) - AEMET_OVERLAP + timedelta(days=1))
+            revised, recent_urls = aemet_reference(station["station_id"], since, end)
+            if not revised:
+                raise ValueError("No usable observations in the Sóller refresh window")
+            rows.update(revised)
+            # Keep a request URL for each original archive window and for the latest refresh.
+            source["refresh_urls"] = recent_urls
         source.update(
             url="https://www.aemet.es/en/eltiempo/observacion/ultimosdatos?l=B051A",
             download_urls=urls,
@@ -507,6 +574,7 @@ def main():
     parser.add_argument("--end-year", type=int, help="Last completed year for daily history")
     parser.add_argument("--output", type=Path, default=Path("tmp/reference"))
     parser.add_argument("--publish-config", type=Path, help="Publish validated references to this R2 destination")
+    parser.add_argument("--soller-full", action="store_true", help="Rebuild published Sóller history from the provider")
     args = parser.parse_args()
     sources = USCRN_STATIONS if args.hourly else STATIONS
     if args.source != "all" and args.source not in sources:
@@ -516,9 +584,26 @@ def main():
     ):
         parser.error("Invalid year range; an explicit end year must be completed")
     config = json.loads(args.publish_config.read_text()) if args.publish_config else None
+    if (
+        config
+        and args.source in ("all", "soller")
+        and not args.hourly
+        and not args.soller_full
+        and (args.end_year or args.start_year != 2016)
+    ):
+        parser.error("A custom published Sóller date range requires --soller-full")
     failed = False
     for key in sources if args.source == "all" else [args.source]:
         try:
+            if config:
+                from canones_weather.publish import publishing_client
+
+                client = publishing_client(config)
+                prefix = config["key_prefix"].strip("/")
+                if key == "soller" and not args.soller_full:
+                    response = client.get_object(Bucket=config["bucket"], Key=f"{prefix}/reference/soller.json")
+                    with response["Body"] as body:
+                        args.soller_history = json.load(body)
             if args.hourly:
                 data = fetch_hourly_reference(key)
                 path = f"hourly/{key}.json"
@@ -529,11 +614,9 @@ def main():
                 start, end = data["start_date"], data["end_date"]
             body = write_json(args.output / path, data)
             if config:
-                from canones_weather.publish import publishing_client
-
-                publishing_client(config).put_object(
+                client.put_object(
                     Bucket=config["bucket"],
-                    Key=f"{config['key_prefix'].strip('/')}/reference/{path}",
+                    Key=f"{prefix}/reference/{path}",
                     Body=body,
                     ContentType="application/json",
                     CacheControl="public, max-age=900" if args.hourly else "public, max-age=3600",

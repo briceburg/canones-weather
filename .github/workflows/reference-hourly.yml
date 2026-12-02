@@ -1,13 +1,6 @@
 name: Refresh hourly references
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - src/canones_weather/reference.py
-      - src/canones_weather/jsonio.py
-      - .github/workflows/reference-data.yml
-      - .github/workflows/reference-hourly.yml
   schedule:
     - cron: '43 * * * *'
   workflow_dispatch:

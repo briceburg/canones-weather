@@ -194,12 +194,29 @@ periodically in both modes.
 
 The [daily reference workflow](../.github/workflows/reference-data.yml) and
 [hourly reference workflow](../.github/workflows/reference-hourly.yml) have their
-own schedules and run on relevant changes to `main` or manual dispatch. The
-workflows publish references separately from the station collector. Configure repository secrets
+own schedules and can be dispatched manually from `main`. Daily feeds refresh
+once a day at 07:17 UTC. Hourly feeds refresh at minute 43 so new NOAA hours can
+arrive between updates. Source-code pushes use PR validation and leave publishing
+to the scheduled or manual runs. The workflows publish references separately
+from the station collector. Configure repository secrets
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with the existing bucket-scoped
 publisher key, and repository variable `R2_PUBLISHER_CONFIG` with the non-secret
 OpenTofu publisher output. The Sóller job uses the repository secret
-`AEMET_API_KEY`. Keep source downloads out of Git.
+`AEMET_API_KEY`. The normal Sóller job reads its previous validated R2 object and
+requests the latest 14 covered dates plus any new dates. A normal update uses one
+AEMET metadata request and one download. It keeps prior observations for dates
+AEMET omits and replaces a date if AEMET returns a revision. Rate-limit retries
+honor short `Retry-After` delays and stop on longer ones. Use the daily workflow's
+`soller_full` dispatch option to bootstrap a missing archive or rebuild older
+history. Keep source downloads out of Git.
+
+[Public feed freshness checks](../.github/workflows/reference-freshness.yml)
+run separately from refreshes. The hourly check runs every three hours and
+allows four hours since retrieval and six hours since the latest usable
+observation. The daily check runs once per day and allows 48 hours since
+retrieval. Daily coverage limits range from seven to 45 days depending on the
+provider and station. `bin/check-references` and `bin/check-references --hourly`
+can also run on an independent scheduler without publishing credentials.
 
 GitHub can disable public-repository schedules after 60 days without repository
 activity. Watch workflow results and configure GitHub failure notifications;

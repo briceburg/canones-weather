@@ -9,14 +9,19 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: create-release
   cancel-in-progress: false
 
 jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
   release:
+    needs: validate
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,21 +35,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22'
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: '0.13.8'
-          python-version: '3.13'
-      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
-        with:
-          tofu_version: '1.13.9'
-          tofu_wrapper: false
-      - name: Validate
-        run: bin/ci
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NICKNAME: ${{ inputs.nickname }}
-        run: uv run --locked python bin/create-release "$RELEASE_NICKNAME"
+        run: python3 bin/create-release "$RELEASE_NICKNAME"
