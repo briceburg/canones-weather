@@ -61,8 +61,8 @@ The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinne
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
 radiation maps to the gateway's light field. The driver normalizes that field
 to lux; the collector reverses its 126.7 conversion to restore W/m². Verify units and mapping against the
-raw gateway response. SD recovery currently fills outdoor fields. Garage history
-comes from the live collector archive. See [station requirements](../../docs/station.md).
+raw gateway response. See [station requirements](../../docs/station.md) for
+the fields eligible for SD recovery.
 
 ## Recover missing pilot observations
 
@@ -82,9 +82,37 @@ sudo -u canones-weather /opt/canones-weather/.venv/bin/python \
 The preview saves validated SD CSVs under the pilot's private `recovery/`
 directory and reports the number of eligible records. The timer reports
 insertions and download failures in `journalctl -u canones-weather-recover.service`.
-The next successful collector export includes the recovered observations.
+`sd_rows_by_off_grid_minute` counts off-grid samples in the primary files inspected
+for months with archive gaps. A key of `1` counts samples one minute past the
+five-minute boundary. These counts describe the downloaded logs. The next
+successful collector export includes recovered observations.
 See [outages and recovery](../../docs/station.md#outages-and-recovery) for
 coverage, provenance, and measurement limitations.
+
+## Replay a saved SD capture
+
+Use an off-device SQLite backup and a directory containing the gateway's saved
+`get_sdmmc_info` response as `sd-info.json` alongside the original CSV filenames.
+From the repository root, run:
+
+```sh
+uv run --locked --group station python -m canones_weather.recover \
+  --replay tmp/pilot-backup.sdb tmp/sd-capture
+```
+
+Add `--mask FIRST LAST` to simulate an outage across an inclusive range of
+five-minute interval ends. Supply ISO 8601 timestamps with offsets. The range
+must fit inside the closed 31-day recovery window in the backup. Replay uses
+the live recovery parser and matcher. It reports proposed rows with original
+sample timestamps, unfilled interval ends, and failed files. It opens the
+backup read-only and reads the saved files without contacting the gateway.
+
+Add `--rain-window START END` to compare rain after START through END. The
+audit uses original gateway timestamps and reports lower and upper totals
+from the nearest counter samples inside and outside the window. Use a window
+that includes the first live interval after the simulated outage. Rain audit
+totals use the precision reported by the gateway. They do not assign amounts
+to recovered archive rows.
 
 ## Inspect the pilot in the local dashboard
 
@@ -129,7 +157,12 @@ Stopping the collector preserves its archive. `bin/pi backup` uses SQLite's onli
 backup API, downloads a consistent snapshot into ignored `tmp/`, and checks its
 integrity. Run it from another machine to keep a copy off the Pi; it is an
 operator command, not a scheduled backup. Keep these files separately from public
-JSON and website assets. Do not copy an actively written database file.
+JSON and website assets. To verify a backup, restore it into a separate SQLite
+database, run `PRAGMA integrity_check`, and check the latest observation and
+recovery provenance before relying on it. Public JSON contains chart snapshots.
+Use the SQLite backup command for an archive that the collector is writing.
+See [disaster recovery](../../docs/disaster-recovery.md) for the restore sequence
+and coverage by outage type.
 
 ## Publish to R2
 
