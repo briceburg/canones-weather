@@ -346,7 +346,12 @@ test("repeated preset, slider pan, and plot drag select the dates under the poin
     assert.match(partial, /class="tooltip-coverage is-partial">82% data coverage/);
     assert.match(await seasonTooltip("Spring 2026"), /class="tooltip-coverage">100% data coverage/);
     await click('[data-metric="temperature"]');
-    assert.match(await seasonTooltip("Summer 2026"), /Secco Spring · avg high:.*Bodega Marine · avg low:/);
+    const temperatures = await seasonTooltip("Summer 2026");
+    assert.match(temperatures, /Secco Spring · avg high:/);
+    assert.match(temperatures, /Bodega Marine · avg low:/);
+    const readings = [...temperatures.matchAll(/: (-?\d+(?:\.\d+)?) °F/g)].map((match) => Number(match[1]));
+    assert(readings.length >= 4);
+    assert.deepEqual(readings, readings.toSorted((a, b) => b - a));
     await click('[data-period="month"]');
     const nextDeployment = {...deployment, dataset_id: "browser-test-next-archive"};
     fixture["/feed/current.json"].deployment = nextDeployment;
