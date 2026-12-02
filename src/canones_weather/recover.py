@@ -11,6 +11,7 @@ import math
 import os
 import re
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -54,7 +55,7 @@ UNITS = {
 }
 
 
-def sd_records(name, body, zone, missing):
+def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
     """Convert primary-sensor samples only for missing archive intervals."""
     reader = csv.DictReader(io.StringIO(body.decode("utf-8-sig")), strict=True)
     columns = {}
@@ -74,12 +75,23 @@ def sd_records(name, body, zone, missing):
             raise ValueError("Incomplete SD CSV row; retry a complete download")
         epoch = int(raw["Timestamp"])
         stamp = epoch - epoch % 60
-        if stamp not in missing:
+        candidate = stamp in missing
+        phase = (stamp % INTERVAL) // 60
+        if not candidate and (not phase or off_grid_minutes is None):
             continue
-        local = datetime.fromtimestamp(epoch, zone)
+        try:
+            local = datetime.fromtimestamp(epoch, zone)
+        except (OverflowError, OSError, ValueError):
+            continue
         if local.strftime("%Y-%m-%d %H:%M") != raw["Time"]:
             continue
-        if local.strftime("%Y%m") != name[:6]:
+        matches_month = local.strftime("%Y%m") == name[:6]
+        if not candidate:
+            # Count timestamp-consistent rows across inspected files, even outside the gaps.
+            if matches_month:
+                off_grid_minutes[phase] += 1
+            continue
+        if not matches_month:
             raise ValueError("SD record date does not match its file month")
         values = {}
         for field, (header, unit, target, group) in columns.items():
@@ -206,19 +218,26 @@ def run(config, *, dry_run=False):
         if manager.first_timestamp is None or current["deployment"]["dataset_id"] != f"pilot-{manager.first_timestamp}":
             raise ValueError("Recovery archive does not match the published pilot dataset")
         missing = missing_intervals(manager, time.time())
-        records, failures = read_candidates(host, address.hostname, missing, zone, cache)
+        records, failures, off_grid_minutes = read_candidates(host, address.hostname, missing, zone, cache)
         inserted = 0 if dry_run else apply_recovery(manager, records)
-        return {"candidates": len(records), "inserted": inserted, "failed_files": failures, "dry_run": dry_run}
+        return {
+            "candidates": len(records),
+            "inserted": inserted,
+            "failed_files": failures,
+            "sd_rows_by_off_grid_minute": dict(sorted(off_grid_minutes.items())),
+            "dry_run": dry_run,
+        }
 
 
 def read_candidates(host, hostname, missing, zone, cache):
     if not missing:
-        return [], []
+        return [], [], Counter()
     months = {datetime.fromtimestamp(stamp, zone).strftime("%Y%m") for stamp in missing}
     info = json.loads(download(f"http://{host}/get_sdmmc_info"))
     if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
         raise ValueError("A healthy SD card with five-minute logging is required")
     snapshots, failures = {}, []
+    off_grid_minutes = Counter()
     downloaded = 0
     for item in info.get("file_list", []):
         name = item.get("name", "")
@@ -238,18 +257,20 @@ def read_candidates(host, hostname, missing, zone, cache):
             previous = cached.read_bytes() if cached.exists() else b""
             if not body.startswith(previous):
                 raise ValueError("Previously validated SD history was rewritten or truncated")
-            parsed = list(sd_records(cache_name, body, zone, missing))
+            file_phases = Counter()
+            parsed = list(sd_records(cache_name, body, zone, missing, off_grid_minutes=file_phases))
             if body != previous:
                 temporary = cached.with_suffix(".tmp")
                 temporary.write_bytes(body)
                 temporary.replace(cached)
             snapshots[name] = parsed
+            off_grid_minutes.update(file_phases)
         except (OSError, ValueError, csv.Error) as error:
             log.error("SD file %s could not be validated: %s", name, error)
             failures.append(name)
     failed_months = {name[:6] for name in failures}
     records = plan_recovery(rows for name, rows in snapshots.items() if name[:6] not in failed_months)
-    return records, failures
+    return records, failures, off_grid_minutes
 
 
 def main():

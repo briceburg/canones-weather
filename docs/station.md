@@ -41,18 +41,27 @@ disabled until mapping is verified; exclude indoor and garage temperatures.
 
 ## Outages and recovery
 
-The GW3000's SD card logs every five minutes, matching the WeeWX archive interval;
-WeeWX polls live data every 20 seconds. The card records independently of the Pi
-while the gateway has power and receives sensor data. It cannot recover readings
-from before recording began or while power or reception was lost. Retain the
-permanent WeeWX archive and off-device backups independently.
+The GW3000 SD card and WeeWX archive are both configured for five-minute logging.
+WeeWX polls live data every 20 seconds. The gateway can start its five-minute
+cycle on a different minute from the WeeWX archive. The card records independently
+of the Pi while the gateway has power and receives sensor data. It cannot recover
+readings from before recording began or while power or reception was lost. Retain
+the permanent WeeWX archive and off-device backups independently.
 
 The [SD recovery timer](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
-fills absent records within the latest 31 days of pilot history once live
-collection resumes. It uses samples whose local and epoch times agree on a
-five-minute logging minute. Off-grid, conflicting, or unavailable samples leave
-gaps. Existing archive rows take precedence. WeeWX's built-in startup catch-up
-remains disabled.
+can fill absent records within the latest 31 days of pilot history after live
+collection resumes. It reads primary monthly files such as `YYYYMMA.csv` and
+requires agreement between the local and epoch timestamps and alignment with the
+WeeWX archive minute. An off-grid gateway logging cycle can leave an entire
+outage unrecovered. A successful run with zero candidates only confirms that no
+rows qualified. Existing archive rows take precedence. WeeWX's built-in startup
+catch-up remains disabled.
+
+The gateway also writes monthly auxiliary files such as
+`YYYYMMAllsensors_A.csv`. These contain the WN31 garage readings in
+`CH1 Temperature` when channel 1 is reporting. Current recovery uses only the
+primary files, so garage readings on the card remain outside the WeeWX archive
+unless the live collector recorded them.
 
 SD samples use the units in the CSV header. Solar radiation already in W/m²
 bypasses the live lux correction. Rain stays missing because counter differences

@@ -164,7 +164,17 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
             "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite", "SQLITE_ROOT": str(tmp_path)}},
         }
     )
-    bodies = {"202611A.csv": sd_file([(START, {})]), "202611B.csv": sd_file([(START + 300, {})])}
+    bodies = {
+        "202611A.csv": sd_file([(START, {})]),
+        "202611B.csv": sd_file(
+            [
+                (START + 300, {}),
+                (START + 660, {}),
+                (START + 960, {"Time": "2026-11-21 12:20"}),
+                (START + 1020, {"Timestamp": str(10**20)}),
+            ]
+        ),
+    }
 
     def download(url):
         if url.endswith("get_sdmmc_info"):
@@ -181,7 +191,10 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
         return value
 
     monkeypatch.setattr(recover, "download", download)
-    assert recover.run(config, dry_run=True)["inserted"] == 0
+    result = recover.run(config, dry_run=True)
+    assert result["inserted"] == 0
+    assert result["candidates"] == 1
+    assert result["sd_rows_by_off_grid_minute"] == {1: 1}
     original = {path.name: path.read_bytes() for path in (tmp_path / "recovery").glob("*.csv")}
     bodies["202611A.csv"] = OSError("Gateway SD download unavailable")
     result = recover.run(config)

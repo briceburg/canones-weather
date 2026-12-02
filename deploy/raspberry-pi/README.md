@@ -82,7 +82,10 @@ sudo -u canones-weather /opt/canones-weather/.venv/bin/python \
 The preview saves validated SD CSVs under the pilot's private `recovery/`
 directory and reports the number of eligible records. The timer reports
 insertions and download failures in `journalctl -u canones-weather-recover.service`.
-The next successful collector export includes the recovered observations.
+`sd_rows_by_off_grid_minute` counts off-grid samples in the primary files inspected
+for months with archive gaps. A key of `1` counts samples one minute past the
+five-minute boundary. These counts describe the downloaded logs. The next
+successful collector export includes recovered observations.
 See [outages and recovery](../../docs/station.md#outages-and-recovery) for
 coverage, provenance, and measurement limitations.
 
@@ -129,7 +132,10 @@ Stopping the collector preserves its archive. `bin/pi backup` uses SQLite's onli
 backup API, downloads a consistent snapshot into ignored `tmp/`, and checks its
 integrity. Run it from another machine to keep a copy off the Pi; it is an
 operator command, not a scheduled backup. Keep these files separately from public
-JSON and website assets. Do not copy an actively written database file.
+JSON and website assets. To verify a backup, restore it into a separate SQLite
+database, run `PRAGMA integrity_check`, and check the latest observation and
+recovery provenance before relying on it. Public JSON contains chart snapshots.
+Use the SQLite backup command for an archive that the collector is writing.
 
 ## Publish to R2
 
