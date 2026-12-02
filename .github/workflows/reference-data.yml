@@ -1,15 +1,14 @@
 name: Refresh historical controls
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - src/canones_weather/reference.py
-      - src/canones_weather/jsonio.py
-      - .github/workflows/reference-data.yml
   schedule:
     - cron: '17 7 * * *'
   workflow_dispatch:
+    inputs:
+      soller_full:
+        description: Rebuild only Port de Sóller from its full archive
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       hourly:
@@ -32,20 +31,20 @@ concurrency:
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     name: Refresh ${{ matrix.source }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        source: ${{ fromJSON(inputs.hourly && '["bodega", "valles-caldera"]' || '["abiquiu", "albuquerque", "santa-fe", "gila-hot-springs", "charleston", "crozier", "bodega", "valles-caldera", "milwaukee", "soller"]') }}
+        source: ${{ fromJSON(inputs.hourly && '["bodega", "valles-caldera"]' || inputs.soller_full && '["soller"]' || '["abiquiu", "albuquerque", "santa-fe", "gila-hot-springs", "charleston", "crozier", "bodega", "valles-caldera", "milwaukee", "soller"]') }}
     env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_EC2_METADATA_DISABLED: 'true'
       R2_PUBLISHER_CONFIG: ${{ vars.R2_PUBLISHER_CONFIG }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
@@ -61,9 +60,13 @@ jobs:
           PY
       - name: Refresh and publish validated control
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
           AEMET_API_KEY: ${{ matrix.source == 'soller' && secrets.AEMET_API_KEY || '' }}
         run: >-
           uv run --locked --group station python -m canones_weather.reference
           --source ${{ matrix.source }}
           ${{ inputs.hourly && '--hourly' || '' }}
+          ${{ inputs.soller_full && '--soller-full' || '' }}
           --publish-config tmp/publisher.json

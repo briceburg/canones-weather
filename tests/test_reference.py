@@ -167,3 +167,48 @@ def test_aemet_parses_trace_and_skips_multiday_precipitation():
     }
     with pytest.raises(ValueError, match="reporting calendar"):
         reference.aemet_rows([*records, records[-1]], "B051A", first, last)
+
+
+def test_soller_refresh_reuses_archive_and_retries_rate_limit(monkeypatch):
+    class RunnerTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 12, tzinfo=timezone.utc).astimezone(tz or timezone.utc)
+
+    older, previous_day = date(2020, 9, 1), date(2026, 11, 25)
+    source = {"id": "soller", "station_id": "B051A", "download_urls": ["https://example.test/archive"]}
+    previous = document(source, {older: {"rain_mm": 3}, previous_day: {"rain_mm": 1}}, older, previous_day)
+    sleeps, requests = [], []
+    data_url = "https://opendata.aemet.es/example"
+
+    def download(url, *, api_key=None):
+        requests.append(url)
+        if len(requests) == 1:
+            raise HTTPError(url, 429, "Rate limited", {"Retry-After": "9"}, None)
+        if url == data_url:
+            assert api_key is None
+            return json.dumps(
+                [
+                    {"fecha": "2026-11-25", "indicativo": "B051A", "prec": "Ip"},
+                    {"fecha": "2026-11-27", "indicativo": "B051A", "prec": "4,5"},
+                ]
+            )
+        assert api_key == "test"
+        return json.dumps({"estado": 200, "datos": data_url})
+
+    monkeypatch.setattr(reference, "datetime", RunnerTime)
+    monkeypatch.setattr(reference, "download", download)
+    monkeypatch.setattr(reference, "sleep", sleeps.append)
+    monkeypatch.setenv("AEMET_API_KEY", "test")
+    result = reference.fetch_reference(
+        "soller", SimpleNamespace(start_year=2016, end_year=None, soller_history=previous)
+    )
+    assert sleeps == [9]
+    assert requests[0] == requests[1] and "/fechaini/2026-11-12" in requests[0]
+    assert requests[2:] == [data_url]
+    assert result["source"]["download_urls"] == source["download_urls"]
+    assert result["daily"][0]["rain_mm"] == 3
+    assert result["daily"][-3]["precipitation_trace"] is True
+    assert result["daily"][-2]["rain_mm"] is None
+    assert result["daily"][-1]["rain_mm"] == 4.5
+    assert result["available_through"] == "2026-11-27"

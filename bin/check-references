@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Check the public reference feeds without publisher credentials."""
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from canones_weather.reference import STATIONS, USCRN_STATIONS, download  # noqa: E402
+
+
+def daily_coverage_limit(key):
+    if key == "abiquiu":
+        return 45
+    return {"RCC-ACIS": 7, "USCRN": 7, "AEMET": 10}.get(STATIONS[key].get("provider"), 21)
+
+
+def check(data, key, now, hourly):
+    if data.get("schema_version") != 1 or data.get("kind") != "reference" or data["source"]["id"] != key:
+        raise ValueError("Unexpected reference identity")
+    retrieved = datetime.fromisoformat(data["retrieved_at"])
+    retrieved_age = now - retrieved
+    cutoff = data["available_through"]
+    if hourly:
+        coverage_age = now - datetime.fromisoformat(cutoff)
+        coverage_limit = timedelta(hours=6)
+        future_tolerance = timedelta(minutes=5)
+    else:
+        coverage_age = now.date() - date.fromisoformat(cutoff)
+        coverage_limit = timedelta(days=daily_coverage_limit(key))
+        future_tolerance = timedelta()
+    problems = []
+    if not -timedelta(minutes=5) <= retrieved_age <= timedelta(hours=4 if hourly else 48):
+        problems.append(f"retrieval timestamp age {retrieved_age}")
+    if not -future_tolerance <= coverage_age <= coverage_limit:
+        problems.append(f"observation coverage age {coverage_age}")
+    return f"downloaded {retrieved.isoformat()}, observations through {cutoff}", problems
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hourly", action="store_true", help="Check hourly feeds instead of daily feeds")
+    args = parser.parse_args()
+    config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
+    base = config["reference_feed"]
+    now = datetime.now(timezone.utc)
+    failed = False
+    for key in USCRN_STATIONS if args.hourly else STATIONS:
+        path = f"hourly/{key}" if args.hourly else key
+        try:
+            data = json.loads(download(f"{base.rstrip('/')}/{path}.json"))
+            summary, problems = check(data, key, now, args.hourly)
+            print(f"{path}: {summary}", flush=True)
+            if problems:
+                failed = True
+                print(f"{path}: {', '.join(problems)}", file=sys.stderr)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            failed = True
+            print(f"{path}: {error}", file=sys.stderr)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

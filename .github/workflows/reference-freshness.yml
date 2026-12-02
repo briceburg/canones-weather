@@ -1,0 +1,30 @@
+name: Check public reference freshness
+
+on:
+  schedule:
+    - cron: '29 */3 * * *'
+    - cron: '53 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hourly:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '29 */3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 bin/check-references --hourly
+  daily:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '53 19 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 bin/check-references
