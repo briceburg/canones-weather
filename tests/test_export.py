@@ -18,6 +18,8 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
         {"dateTime": yesterday + 36600, "outTemp": 86.0, "rain": 0.2, "windGust": 10.0, "radiation": 300.0},
         {"dateTime": today + 300, "outTemp": None, "rain": None, "windGust": None, "radiation": None},
     ]
+    records[0]["extraTemp1"] = 41.0
+    records[1]["extraTemp1"] = 50.0
     for record in records:
         record.update(usUnits=weewx.US, interval=5, outHumidity=40.0, windSpeed=3.0)
     database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
@@ -38,10 +40,13 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
         assert current["deployment"] == feed["deployment"]
     assert current["kind"] == "live"
     assert current["outdoor"]["verified"] is False
+    assert current["garage"]["temperature_c"] is None
     assert current["outdoor"]["temperature_c"] is None
     assert current["outdoor"]["rain_today_mm"] is None
     assert current["observed_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(records[-1]["dateTime"]))
     day = history["daily"]["rows"][0]
+    assert day["garage_temperature_min_c"] == pytest.approx(5.0)
+    assert day["garage_temperature_max_c"] == pytest.approx(10.0)
     assert day["temperature_c"] == pytest.approx(25.0)
     assert day["temperature_min_c"] == pytest.approx(20.0)
     assert day["temperature_max_c"] == pytest.approx(30.0)
@@ -55,6 +60,8 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
     assert hour["temperature_min_c"] == pytest.approx(20.0)
     assert hour["temperature_max_c"] == pytest.approx(30.0)
     recent = [row for row in history["recent"]["rows"] if row["temperature_c"] is not None]
+    assert [row["garage_temperature_c"] for row in recent] == [5.0, 10.0]
+    assert history["recent"]["rows"][-1]["garage_temperature_c"] is None
     assert [row["temperature_c"] for row in recent] == [20.0, 30.0]
     assert recent[0]["at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(records[0]["dateTime"]))
     assert history["recent"]["rows"][-1]["at"] == history["recent"]["through"] == current["observed_at"]

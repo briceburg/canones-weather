@@ -19,6 +19,7 @@ log_failure = True
     retry_wait = 5
     url_timeout = 5
     firmware_update_check_interval = 0
+    # The pinned driver already maps WN31 channel 1 to extraTemp1.
     [[field_map_extensions]]
         radiation = common_list.0x15.val
         rainRate = piezoRain.0x0E.val

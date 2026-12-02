@@ -39,7 +39,7 @@ def map_url(latitude, longitude, zoom=14):
 STATION_MAP_URL = map_url(*STATION_LOCATION, zoom=15)
 
 
-def source_option(key, name, place, url, color, dashes=(), *, metrics=None, hourly=()):
+def source_option(key, name, color, *, place="", url=None, dashes=(), checked=False, metrics=None, hourly=()):
     swatch = color
     if dashes:
         stops = []
@@ -51,26 +51,29 @@ def source_option(key, name, place, url, color, dashes=(), *, metrics=None, hour
         swatch = f"repeating-linear-gradient(90deg, {', '.join(stops)})"
     pattern = " ".join(map(str, dashes))
     name = escape(name)
-    input_id = f"reference-{key}" if metrics else "show-station-history"
-    attributes = f'data-control="{key}" data-metrics="{metrics}"' if metrics else "checked"
+    input_id = f"reference-{key}" if metrics else f"show-{key}-history"
+    attributes = " checked" if checked else ""
+    if metrics:
+        attributes += f' data-control="{key}" data-metrics="{metrics}"'
     if hourly:
         attributes += f' data-hourly-metrics="{" ".join(hourly)}"'
-    status = (
-        '<span class="source-state">'
-        f'<span class="source-status" id="{input_id}-status" hidden></span>'
-        f'<button type="button" class="source-open" id="{input_id}-open" hidden>↗</button></span>'
-        if metrics
+    map_link = (
+        f'<a class="source-map" href="{escape(url)}" aria-label="Map of {name} (opens in a new tab)" '
+        'target="_blank" rel="noopener"><span class="map-pin" aria-hidden="true"></span></a>'
+        if url
         else ""
     )
+    open_button = f'<button type="button" class="source-open" id="{input_id}-open" hidden>↗</button>' if metrics else ""
     return (
         f'<span class="reference-option" data-color="{color}" data-pattern="{pattern}" '
         f'style="--source-color: {color}; --source-swatch: {swatch}">'
-        f'<input id="{input_id}" type="checkbox" {attributes} />'
+        f'<input id="{input_id}" type="checkbox"{attributes} />'
         '<span class="source-swatch" aria-hidden="true"></span>'
         f'<span class="source-location"><span class="source-title"><label for="{input_id}">{name}</label>'
-        f'<a class="source-map" href="{escape(url)}" aria-label="Map of {name} (opens in a new tab)" '
-        'target="_blank" rel="noopener"><span class="map-pin" aria-hidden="true"></span></a></span>'
-        f'<span class="source-place">{escape(place)}</span>{status}</span></span>'
+        f'{map_link}</span><span class="source-place">{escape(place)}</span>'
+        '<span class="source-state">'
+        f'<span class="source-status" id="{input_id}-status" hidden></span>{open_button}'
+        "</span></span></span>"
     )
 
 
@@ -83,7 +86,9 @@ def reference_groups():
             metrics = " ".join(("temperature", "rain", *reference.get("additional_metrics", ())))
             url = map_url(reference["latitude"], reference["longitude"])
             hourly = HOURLY_METRICS if key in USCRN_STATIONS else ()
-            groups.append(source_option(key, name, place, url, color, dashes, metrics=metrics, hourly=hourly))
+            groups.append(
+                source_option(key, name, color, place=place, url=url, dashes=dashes, metrics=metrics, hourly=hourly)
+            )
         groups.append("</div></fieldset>")
     return "\n".join(groups)
 
@@ -134,8 +139,9 @@ def build_site(repo_root, output_root):
         target = output_root / name
         if target.exists():
             shutil.rmtree(target)
-        shutil.copytree(source, target)
-        shutil.copytree(repo_root / "site/shared/assets", target / "assets", dirs_exist_ok=True)
+        # Station-specific assets take precedence over shared assets.
+        shutil.copytree(repo_root / "site/shared/assets", target / "assets")
+        shutil.copytree(source, target, dirs_exist_ok=True)
         shutil.copyfile(repo_root / "site/shared/_headers", target / "_headers")
         config_path = target / "assets/site-config.json"
         config = json.loads(config_path.read_text())
@@ -143,8 +149,11 @@ def build_site(repo_root, output_root):
         page = target / "index.html"
         html = render_html(page.read_text(encoding="utf-8"), station)
         if name == "canones":
-            local_source = source_option(station["id"], station["name"], "NM", STATION_MAP_URL, "#e4b17b")
-            html = html.replace("{{ station_option }}", local_source)
+            local_sources = (
+                source_option("station", station["name"], "#e4b17b", place="NM", url=STATION_MAP_URL, checked=True),
+                source_option("garage", "Garage", "#d79f68", dashes=(6, 3)),
+            )
+            html = html.replace("{{ local_sources }}", "\n".join(local_sources))
             html = html.replace("{{ reference_groups }}", reference_groups())
             feed = config["environments"]["prod"]["data"]
             downloads = [

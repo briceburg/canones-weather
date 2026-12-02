@@ -2,6 +2,7 @@
 const numeric = (value) => typeof value === "number" && Number.isFinite(value);
 const fields = {
   temperature_c: "mean", temperature_min_c: "mean", temperature_max_c: "mean",
+  garage_temperature_min_c: "mean", garage_temperature_max_c: "mean",
   solar_w_m2: "mean", humidity_pct: "mean", wind_speed_m_s: "mean", wind_gust_m_s: "max", rain_mm: "sum",
 };
 

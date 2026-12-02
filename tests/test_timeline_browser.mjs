@@ -203,6 +203,13 @@ test("repeated preset, slider pan, and plot drag select the dates under the poin
     assert.equal(initial.resolution, "Five-minute observations");
     assert.deepEqual(initial.series, ["Secco Spring · temperature"]);
     assert.deepEqual(historyRequests(), ["/feed/history/recent.json"]);
+    await click("#show-garage-history");
+    await waitFor(view, (v) => v?.series.includes("Garage · temperature"));
+    await click("#show-station-history");
+    await waitFor(view, (v) => v?.series.join() === "Garage · temperature");
+    assert.equal(new URL(await address()).searchParams.get("garage"), "1");
+    await click("#show-station-history");
+    await click("#show-garage-history");
     assert(await evaluate('document.getElementById("reference-charleston-status").hidden'));
     await click('[data-control="charleston"]');
     await waitFor(view, (v) => v?.resolution === "Daily summaries" && v.series.some((name) => name.startsWith("Downtown Charleston")));
