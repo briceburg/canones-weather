@@ -790,7 +790,7 @@ function renderChart() {
             : daily ? `${weekdayFormat.format(date)}, ${dateFormat.format(date)}`
             : recent ? `Five minutes ending ${weekdayFormat.format(date)}, ${timeFormat.format(date)}`
             : `${weekdayFormat.format(date)}, ${timeFormat.formatRange(date, new Date(date.getTime() + HOUR))}`;
-          const ordered = state.metric === "temperature" ? entries : [...entries].sort((a, b) => {
+          const ordered = [...entries].sort((a, b) => {
             const aValue = a.value[1], bValue = b.value[1];
             return numeric(aValue) && numeric(bValue) ? bValue - aValue
               : Number(numeric(bValue)) - Number(numeric(aValue));
