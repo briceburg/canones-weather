@@ -26,5 +26,20 @@ jobs:
         with:
           tofu_version: '1.13.9'
           tofu_wrapper: false
+      - name: Set up Chrome Headless Shell
+        env:
+          CHROME_VERSION: '158.0.8127.91'
+          CHROME_SHA256: 95fd6e7f5c7244545102abd33ae7a01b58d84e19e646416a5a50f34d13c92a01
+        run: |
+          chrome_dir="$RUNNER_TEMP/chrome-for-testing"
+          mkdir -p "$chrome_dir"
+          curl --fail --silent --show-error --retry 2 \
+            "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip" \
+            -o "$chrome_dir/chrome.zip"
+          printf '%s  %s\n' "$CHROME_SHA256" "$chrome_dir/chrome.zip" | sha256sum --check
+          unzip -q "$chrome_dir/chrome.zip" -d "$chrome_dir"
+          ln -s "$chrome_dir/chrome-headless-shell-linux64/chrome-headless-shell" "$chrome_dir/chromium"
+          "$chrome_dir/chromium" --version
+          printf '%s\n' "$chrome_dir" >> "$GITHUB_PATH"
       - name: Validate
         run: bin/ci
