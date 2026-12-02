@@ -42,6 +42,7 @@ def history_rows(manager, start, stop, interval):
     rows = {(span.stop if recent else span.start): {"at": iso(span.stop if recent else span.start)} for span in spans}
     fields = [
         ("temperature_c", "outTemp", "avg", "degree_C"),
+        ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
         ("humidity_pct", "outHumidity", "avg", "percent"),
         ("wind_speed_m_s", "windSpeed", "avg", "meter_per_second"),
         ("wind_gust_m_s", "windGust", "max", "meter_per_second"),
@@ -52,6 +53,8 @@ def history_rows(manager, start, stop, interval):
         fields += [
             ("temperature_min_c", "outTemp", "min", "degree_C"),
             ("temperature_max_c", "outTemp", "max", "degree_C"),
+            ("garage_temperature_min_c", "extraTemp1", "min", "degree_C"),
+            ("garage_temperature_max_c", "extraTemp1", "max", "degree_C"),
         ]
     for field, observation, aggregate, unit in fields:
         for row in rows.values():
@@ -107,8 +110,8 @@ def documents(manager, record, previous=None):
         "phase": "pilot",
         "dataset_id": f"pilot-{first}",
         "notice": (
-            "Pilot observations: sensor placement is provisional. Primary temperature and humidity may come "
-            "from the garage WN32. Sensor mapping is unverified; Wunderground/CWOP publishing is disabled."
+            "Pilot observations: sensor placement is provisional. Earlier primary temperature and humidity may "
+            "come from the former garage WN32. Wunderground/CWOP publishing is disabled."
         ),
     }
     envelope = {"deployment": deployment, "schema_version": 1, "kind": "live"}
@@ -146,6 +149,10 @@ def documents(manager, record, previous=None):
         **envelope,
         "station": station,
         "observed_at": iso(timestamp),
+        "garage": {
+            "source": "GW3000 WN31 channel 1",
+            "temperature_c": number(metric.get("extraTemp1")),
+        },
         "outdoor": {
             "source": "GW3000 primary outdoor (unverified)",
             "verified": False,

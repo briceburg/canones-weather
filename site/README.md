@@ -37,6 +37,10 @@ view starts with hourly summaries, with Bodega Marine and Valles Caldera
 available for selected measurements. Windows wider than 7 days and the 30d,
 1yr (365 days), and All history presets use daily summaries. Seasons and Monsoon
 aggregate daily records.
+In the Temperature view, select **Garage** under **Chart sources** to compare
+WN31 channel 1 with the outdoor station or view the garage on its own. Hourly
+and daily charts show interval lows and highs. Seasonal charts average daily
+lows and highs.
 See [the data contract](../docs/data.md) for stored units and aggregations.
 
 Live presets end at the visitor's current time and show gaps if observations
@@ -80,7 +84,7 @@ original Iceburg website. Branding assets represent their respective owner.
 
 Run `bin/generate-sample` to recreate the fixed August 15, 2026 snapshot. It
 contains complete 2024/2025 monsoon windows, an ongoing 2026 monsoon, leap-day and
-daylight-saving boundaries, recent five-minute data, solar history, and deliberate
+daylight-saving boundaries, recent five-minute data, solar and garage histories, and deliberate
 missing observations. Values are illustrative, not local climate estimates.
 The sample generator uses only Python's standard library.
 

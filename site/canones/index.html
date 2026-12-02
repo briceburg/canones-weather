@@ -83,9 +83,8 @@
         <aside class="pilot-notice" id="pilot-notice" role="note">
           <strong>Pilot observations</strong>
           <p id="pilot-notice-text">
-            Sensor placement is provisional. Primary temperature and humidity
-            may come from the garage WN32. Sensor mapping is unverified;
-            Wunderground/CWOP publishing is disabled.
+            Sensor placement is provisional. Earlier primary temperature and humidity
+            may come from the former garage WN32. Wunderground/CWOP publishing is disabled.
           </p>
         </aside>
         <section class="station-header" aria-labelledby="station-title">
@@ -279,7 +278,7 @@
           <a id="monsoon-source" class="small" href="https://www.weather.gov/abq/prepawaremonsoonhome" hidden>NWS monsoon season: June 15–September 30 ↗</a>
           <fieldset class="control-picker">
             <legend>Chart sources</legend>
-            <div class="reference-grid">{{ station_option }}</div>
+            <div class="reference-grid">{{ local_sources }}</div>
             <fieldset class="reference-sources" aria-describedby="control-note">
               <legend>Reference history</legend>
               <div class="small chart-actions">

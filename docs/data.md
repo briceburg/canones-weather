@@ -33,6 +33,7 @@ Publish `canones/current.json`, matching the shape of
 - `observed_at`: the observation's original RFC 3339 timestamp, with an offset.
   Do not substitute the upload time; reconnecting must not make old data fresh.
 - `outdoor`: sensor source, whether mapping has been verified, and readings.
+- `garage`: WN31 channel 1 provenance and `temperature_c`, when present in the feed.
 - `deployment`: phase (`pilot` or `production`), a stable `dataset_id`, and a
   visitor-facing notice. Current and history must identify the same dataset.
   Pilot measurements carry an unverified source and a provisional-placement notice.
@@ -74,13 +75,18 @@ Each row includes `at` and the fields below. Use `null` for missing readings.
 
 | Field | Aggregation |
 | --- | --- |
-| `temperature_c` | Mean |
+| `temperature_c` | Mean outdoor temperature |
+| `garage_temperature_c` | Mean temperature from WN31 channel 1 |
+| `garage_temperature_min_c`, `garage_temperature_max_c` | Garage interval extrema, included in hourly and daily rows |
 | `humidity_pct` | Mean |
 | `wind_speed_m_s` | Mean speed |
 | `wind_gust_m_s` | Maximum observed gust |
 | `rain_mm` | Interval total |
 | `solar_w_m2` | Mean light-derived solar irradiance, including nighttime |
 | `temperature_min_c`, `temperature_max_c` | Interval extrema, included in hourly and daily rows |
+
+Older feeds can omit the garage fields. The exporter reads garage temperature
+from WeeWX `extraTemp1`. Missing channel readings leave gaps in the chart.
 
 Recent timestamps identify five-minute interval ends, matching the archive and
 current observation. Hourly and daily timestamps identify interval starts.

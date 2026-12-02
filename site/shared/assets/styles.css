@@ -992,6 +992,5 @@ p {
   .reference-option input { align-self: start; margin-block-start: 6px; }
   .source-swatch { align-self: start; margin-block-start: 11px; }
   .source-location { grid-template-columns: minmax(0, 1fr) 4rem; }
-  .source-title { grid-column: 1 / -1; }
-  .source-state { grid-area: 2 / 2; }
+  .source-state { grid-area: 1 / 2; }
 }

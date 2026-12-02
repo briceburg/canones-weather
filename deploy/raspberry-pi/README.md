@@ -49,9 +49,11 @@ and archives stay unchanged.
 | `/var/lib/canones-weather/pilot/archive/weewx.sdb` | Pilot archive and daily summaries |
 | `/var/lib/canones-weather/pilot/public/` | `current.json` and `history/{recent,hourly,daily}.json` |
 
-The pilot archive is separate from verified production history. Its primary
-outdoor temperature/humidity may be supplied by WN32; JSON identifies the source
-as unverified. No REST upload services or station registration are loaded. The
+The pilot archive is separate from verified production history. Earlier primary
+temperature and humidity may come from the former garage WN32. The WN31 now uses
+auxiliary channel 1, which the pinned driver maps to WeeWX `extraTemp1`. The
+exporter publishes those readings as garage temperature and flags primary outdoor
+sensor provenance as unverified. No REST upload services or station registration are loaded. The
 collector exports local files. A separate publisher uses bucket-scoped R2
 credentials; weather-network uploads remain disabled.
 
@@ -59,7 +61,8 @@ The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinne
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
 radiation maps to the gateway's light field. The driver normalizes that field
 to lux; the collector reverses its 126.7 conversion to restore W/m². Verify units and mapping against the
-raw gateway response. See [station requirements](../../docs/station.md).
+raw gateway response. SD recovery currently fills outdoor fields. Garage history
+comes from the live collector archive. See [station requirements](../../docs/station.md).
 
 ## Recover missing pilot observations
 
