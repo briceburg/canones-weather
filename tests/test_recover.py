@@ -39,9 +39,11 @@ def sd_file(rows, *, auxiliary=False):
         "Gust(mph)": "15",
         "Wind Direction(deg)": "180",
         "Solar Rad(W/m2)": "316.81",
+        "UV-Index": "2",
+        "Piezo Yearly Rain(in)": "0.65",
     }
     if auxiliary:
-        fields = {"CH1 Temperature(°F)": "23"}
+        fields = {"CH1 Temperature(°F)": "23", "CH1 Humidity(%)": "49"}
     writer = csv.DictWriter(stream, ["Time", "Timestamp", *fields])
     writer.writeheader()
     for stamp, overrides in rows:
@@ -78,6 +80,7 @@ def test_recovery_preserves_existing_rows_units_and_atomic_provenance(tmp_path):
         assert recovered["outTemp"] == pytest.approx(20)
         assert recovered["windSpeed"] == pytest.approx(4.4704)
         assert recovered["radiation"] == pytest.approx(316.81)
+        assert recovered["UV"] == 2
         assert recovered["rain"] is None
         assert recovered["outHumidity"] is None
         assert manager.getRecord(START) == original
@@ -214,6 +217,7 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     assert recover.run(config)["inserted"] == 0
     with recover.RecoveryManager.open(database) as manager:
         assert manager.getRecord(START + 300)["extraTemp1"] == pytest.approx(-5)
+        assert manager.getRecord(START + 300)["extraHumid1"] == 49
         assert manager.getRecord(START + 600)["extraTemp1"] is None
         assert manager.getRecord(START + 600)["rain"] is None
         assert manager.getSql("SELECT logged_at, source_file FROM canones_recovery_garage") == (
@@ -251,5 +255,53 @@ def test_offline_replay_masks_an_interval_without_writing_archive(tmp_path):
     assert replay["unfilled"] == [START + 600]
     assert replay["records"][0]["dateTime"] == START + 300
     assert replay["records"][0]["extraTemp1"] == pytest.approx(-5)
+    assert replay["records"][0]["extraHumid1"] == 49
     assert replay["records"][0]["_logged_at"] == START + 386
+    (tmp_path / "202611Allsensors_A.csv").unlink()
+    fallback = recover.replay(archive, tmp_path, mask=(START + 300, START + 600))
+    assert fallback["failed_files"] == ["202611Allsensors_A.csv"]
+    assert "extraTemp1" not in fallback["records"][0]
+    assert fallback["records"][0]["UV"] == 2
     assert archive.read_bytes() == before
+
+
+def test_rain_audit_reports_window_bounds_without_assigning_intervals(tmp_path):
+    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
+    with weewx.manager.DaySummaryManager.open_with_create(
+        database, schema=weewx.schemas.wview_extended.schema
+    ) as manager:
+        manager.addRecord([record(START), record(START + 300), record(START + 600) | {"rain": 0.254}])
+    counter = "Piezo Yearly Rain(in)"
+    path = tmp_path / "202611A.csv"
+    path.write_bytes(
+        sd_file(
+            [
+                (START - 240, {}),
+                (START + 60, {}),
+                (START + 360, {counter: "0.66"}),
+                (START + 660, {counter: "0.66"}),
+            ]
+        )
+    )
+    (tmp_path / "sd-info.json").write_text(
+        json.dumps(
+            {
+                "sd_status": "normal",
+                "info": {"Interval": "5"},
+                "file_list": [{"name": path.name, "type": "file"}],
+            }
+        )
+    )
+    archive = tmp_path / "archive.sdb"
+    report = recover.replay(archive, tmp_path, mask=(START + 300, START + 300), rain_window=(START, START + 600))
+    assert report["rain_audit"] == {
+        "start": START,
+        "end": START + 600,
+        "sd_lower_mm": 0.254,
+        "sd_upper_mm": 0.254,
+        "archive_mm": 0.254,
+    }
+    assert "rain" not in report["records"][0]
+    ambiguous = recover.replay(archive, tmp_path, rain_window=(START, START + 300))
+    assert ambiguous["rain_audit"]["sd_lower_mm"] == 0
+    assert ambiguous["rain_audit"]["sd_upper_mm"] == 0.254

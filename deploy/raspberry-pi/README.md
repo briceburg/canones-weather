@@ -107,6 +107,13 @@ the live recovery parser and matcher. It reports proposed rows with original
 sample timestamps, unfilled interval ends, and failed files. It opens the
 backup read-only and reads the saved files without contacting the gateway.
 
+Add `--rain-window START END` to compare rain after START through END. The
+audit uses original gateway timestamps and reports lower and upper totals
+from the nearest counter samples inside and outside the window. Use a window
+that includes the first live interval after the simulated outage. Rain audit
+totals use the precision reported by the gateway. They do not assign amounts
+to recovered archive rows.
+
 ## Inspect the pilot in the local dashboard
 
 ```sh
@@ -154,6 +161,8 @@ JSON and website assets. To verify a backup, restore it into a separate SQLite
 database, run `PRAGMA integrity_check`, and check the latest observation and
 recovery provenance before relying on it. Public JSON contains chart snapshots.
 Use the SQLite backup command for an archive that the collector is writing.
+See [disaster recovery](../../docs/disaster-recovery.md) for the restore sequence
+and coverage by outage type.
 
 ## Publish to R2
 

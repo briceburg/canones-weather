@@ -15,6 +15,7 @@ import time
 from collections import Counter
 from contextlib import closing
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -34,7 +35,7 @@ MAX_BYTES = 16_000_000
 INTERVAL = 300
 MAX_ALIGNMENT_SECONDS = 120
 LOOKBACK = 31 * 86400
-UPPER_LIMITS = {"outHumidity": 100, "windDir": 360}
+UPPER_LIMITS = {"outHumidity": 100, "extraHumid1": 100, "windDir": 360}
 FIELDS = {
     "Outdoor Temperature": "outTemp",
     "Outdoor Humidity": "outHumidity",
@@ -43,7 +44,7 @@ FIELDS = {
     "Wind Direction": "windDir",
     "Solar Rad": "radiation",
 }
-GARAGE_FIELDS = {"CH1 Temperature": "extraTemp1"}
+GARAGE_FIELDS = {"CH1 Temperature": "extraTemp1", "CH1 Humidity": "extraHumid1"}
 UNITS = {
     "°C": "degree_C",
     "℃": "degree_C",
@@ -61,10 +62,16 @@ UNITS = {
 
 def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
     """Convert SD samples close to a missing archive interval."""
-    fields = GARAGE_FIELDS if "Allsensors_" in name else FIELDS
+    auxiliary = "Allsensors_" in name
+    fields = GARAGE_FIELDS if auxiliary else FIELDS
+    required = {"extraTemp1"} if auxiliary else set(FIELDS.values())
     reader = csv.DictReader(io.StringIO(body.decode("utf-8-sig")), strict=True)
     columns = {}
     for header in reader.fieldnames or []:
+        if not auxiliary and header == "UV-Index":
+            if "UV" in columns:
+                raise ValueError("Ambiguous SD UV column")
+            columns["UV"] = (header, "uv_index", "uv_index", "group_uv")
         match = re.fullmatch(r"(.+)\(([^()]*)\)", header)
         if match and match[1] in fields:
             field, unit = fields[match[1]], match[2]
@@ -72,7 +79,7 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
                 raise ValueError(f"Ambiguous or unsupported SD column: {header}")
             target, group = weewx.units.getStandardUnitType(weewx.METRICWX, field)
             columns[field] = (header, UNITS[unit], target, group)
-    if not {"Time", "Timestamp"}.issubset(reader.fieldnames or []) or len(columns) != len(fields):
+    if not {"Time", "Timestamp"}.issubset(reader.fieldnames or []) or not required.issubset(columns):
         raise ValueError("SD file lacks required sensor columns")
     for raw in reader:
         # The gateway can be appending the final CSV line during a download.
@@ -253,6 +260,17 @@ def run(config, *, dry_run=False):
         }
 
 
+def sd_inventory(read_file):
+    info = json.loads(read_file("get_sdmmc_info"))
+    if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
+        raise ValueError("A healthy SD card with five-minute logging is required")
+    return [
+        item["name"]
+        for item in info.get("file_list", [])
+        if item.get("type") == "file" and FILE_NAME.fullmatch(item.get("name", ""))
+    ]
+
+
 def read_candidates(read_file, missing, zone, *, cache=None):
     if not missing:
         return [], [], Counter()
@@ -261,15 +279,11 @@ def read_candidates(read_file, missing, zone, *, cache=None):
         for stamp in missing
         for offset in (-MAX_ALIGNMENT_SECONDS, MAX_ALIGNMENT_SECONDS)
     }
-    info = json.loads(read_file("get_sdmmc_info"))
-    if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
-        raise ValueError("A healthy SD card with five-minute logging is required")
     snapshots, failures = {}, []
     off_grid_minutes = Counter()
     downloaded = 0
-    for item in info.get("file_list", []):
-        name = item.get("name", "")
-        if item.get("type") != "file" or not FILE_NAME.fullmatch(name) or name[:6] not in months:
+    for name in sd_inventory(read_file):
+        if name[:6] not in months:
             continue
         try:
             body = read_file(name)
@@ -300,23 +314,104 @@ def read_candidates(read_file, missing, zone, *, cache=None):
         except (OSError, ValueError, csv.Error) as error:
             log.error("SD file %s could not be validated: %s", name, error)
             failures.append(name)
-    failed_months = {name[:6] for name in failures}
+    failed_primary = {name[:6] for name in failures if "Allsensors_" not in name}
+    failed_auxiliary = {name[:6] for name in failures if "Allsensors_" in name}
     primary, auxiliary = [], []
     for name, rows in snapshots.items():
-        if name[:6] not in failed_months:
-            (auxiliary if "Allsensors_" in name else primary).append(rows)
+        if "Allsensors_" in name:
+            if name[:6] not in failed_auxiliary:
+                auxiliary.append(rows)
+        elif name[:6] not in failed_primary:
+            primary.append(rows)
     records = plan_recovery(primary)
     garage_by_stamp = {row["dateTime"]: row for row in plan_recovery(auxiliary)}
     for record in records:
         garage = garage_by_stamp.get(record["dateTime"])
         # Join the two gateway logs before treating them as one archive sample.
         if garage and garage["_logged_at"] // 60 == record["_logged_at"] // 60:
-            record["extraTemp1"] = garage["extraTemp1"]
+            record.update({field: garage[field] for field in GARAGE_FIELDS.values() if field in garage})
             record["_garage_source"] = (garage["_logged_at"], garage["_source_file"])
     return records, failures, off_grid_minutes
 
 
-def replay(archive, sd_directory, *, mask=None):
+def rain_audit(read_file, connection, zone, window):
+    """Compare a closed archive window with bounds from original SD sample times."""
+    start, end = window
+    if not 0 < end - start <= LOOKBACK:
+        raise ValueError("Rain audit requires an increasing window of at most 31 days")
+    first, last = start - INTERVAL, end + INTERVAL
+    months = {datetime.fromtimestamp(stamp, zone).strftime("%Y%m") for stamp in (*range(first, last, 86400), last)}
+    counters = {}
+    units = {"Piezo Yearly Rain(in)": Decimal("25.4"), "Piezo Yearly Rain(mm)": Decimal(1)}
+    for name in sd_inventory(read_file):
+        if "Allsensors_" in name or name[:6] not in months:
+            continue
+        body = read_file(name)
+        if len(body) > MAX_BYTES or not body.endswith(b"\n"):
+            raise ValueError(f"Incomplete or oversized rain audit file: {name}")
+        rows = csv.DictReader(io.StringIO(body.decode("utf-8-sig")), strict=True)
+        columns = [header for header in rows.fieldnames or () if header in units]
+        if len(columns) != 1:
+            raise ValueError(f"Expected one piezo yearly counter in {name}")
+        column = columns[0]
+        for row in rows:
+            stamp = int(row["Timestamp"])
+            if not first <= stamp <= last:
+                continue
+            local = datetime.fromtimestamp(stamp, zone)
+            if local.strftime("%Y-%m-%d %H:%M") != row["Time"] or local.strftime("%Y%m") != name[:6]:
+                raise ValueError("Inconsistent SD rain sample timestamp")
+            try:
+                value = Decimal(row[column]) * units[column]
+            except (InvalidOperation, TypeError) as error:
+                raise ValueError("Invalid SD piezo counter") from error
+            if not value.is_finite() or value < 0 or stamp in counters:
+                raise ValueError("Invalid or duplicate SD piezo counter")
+            counters[stamp] = value
+
+    stamps = sorted(counters)
+    if (
+        not stamps
+        or stamps[0] > start
+        or stamps[-1] < end
+        or datetime.fromtimestamp(stamps[0], zone).year != datetime.fromtimestamp(stamps[-1], zone).year
+        or any(b // 60 - a // 60 != INTERVAL // 60 or counters[b] < counters[a] for a, b in zip(stamps, stamps[1:]))
+    ):
+        raise ValueError("SD rain audit needs uninterrupted counter samples without a reset, bracketing the window")
+    inner_start = next(stamp for stamp in stamps if stamp >= start)
+    inner_end = next(stamp for stamp in reversed(stamps) if stamp <= end)
+    outer_start = next(stamp for stamp in reversed(stamps) if stamp <= start)
+    outer_end = next(stamp for stamp in stamps if stamp >= end)
+    lower = max(Decimal(0), counters[inner_end] - counters[inner_start])
+    upper = counters[outer_end] - counters[outer_start]
+
+    archive = connection.execute(
+        "SELECT dateTime, rain, usUnits FROM archive WHERE dateTime > ? AND dateTime <= ? ORDER BY dateTime",
+        (start, end),
+    ).fetchall()
+    complete = [row[0] for row in archive] == list(range(start + INTERVAL, end + 1, INTERVAL)) and all(
+        row[1] is not None for row in archive
+    )
+    archive_total = (
+        sum(
+            weewx.units.convert(weewx.units.ValueTuple(value, *weewx.units.getStandardUnitType(system, "rain")), "mm")[
+                0
+            ]
+            for _, value, system in archive
+        )
+        if complete
+        else None
+    )
+    return {
+        "start": start,
+        "end": end,
+        "sd_lower_mm": float(lower),
+        "sd_upper_mm": float(upper),
+        "archive_mm": round(archive_total, 4) if archive_total is not None else None,
+    }
+
+
+def replay(archive, sd_directory, *, mask=None, rain_window=None):
     """Plan recovery with a read-only archive copy and a captured SD inventory."""
 
     def read_file(name):
@@ -333,6 +428,7 @@ def replay(archive, sd_directory, *, mask=None):
             raise ValueError("Replay requires a nonempty archive backup")
         # Use the saved archive boundary so a replay does not depend on when it is run.
         missing = missing_intervals(connection.execute, first, last, last + INTERVAL, mask=mask)
+        rain = rain_audit(read_file, connection, zone, rain_window) if rain_window else None
     records, failures, off_grid_minutes = read_candidates(read_file, missing, zone)
     return {
         "dry_run": True,
@@ -340,6 +436,7 @@ def replay(archive, sd_directory, *, mask=None):
         "candidates": len(records),
         "records": records,
         "unfilled": sorted(missing - {row["dateTime"] for row in records}),
+        **({"rain_audit": rain} if rain is not None else {}),
         "failed_files": failures,
         "sd_rows_by_off_grid_minute": dict(sorted(off_grid_minutes.items())),
     }
@@ -363,14 +460,21 @@ def main():
     parser.add_argument(
         "--mask", type=archive_stamp, nargs=2, metavar=("FIRST", "LAST"), help="Simulate missing intervals"
     )
+    parser.add_argument(
+        "--rain-window",
+        type=archive_stamp,
+        nargs=2,
+        metavar=("START", "END"),
+        help="Compare rain totals over a closed archive window",
+    )
     args = parser.parse_args()
     if bool(args.config) == bool(args.replay):
         parser.error("provide either a WeeWX config or --replay ARCHIVE SD_DIR")
-    if args.mask and not args.replay:
-        parser.error("--mask requires --replay")
+    if (args.mask or args.rain_window) and not args.replay:
+        parser.error("--mask and --rain-window require --replay")
     logging.basicConfig(level=logging.INFO)
     if args.replay:
-        result = replay(*args.replay, mask=args.mask)
+        result = replay(*args.replay, mask=args.mask, rain_window=args.rain_window)
     else:
         result = run(ConfigObj(str(args.config)), dry_run=args.dry_run)
     print(json.dumps(result))

@@ -58,9 +58,9 @@ take precedence. WeeWX's built-in startup catch-up remains disabled.
 
 The gateway also writes monthly auxiliary files such as
 `YYYYMMAllsensors_A.csv`. These contain the WN31 garage readings in
-`CH1 Temperature` when channel 1 is reporting. Recovery includes the garage
-reading when a unique auxiliary sample and the primary sample share the same
-original logging minute. It preserves the auxiliary filename and timestamp in
+`CH1 Temperature` and `CH1 Humidity` when channel 1 is reporting. Recovery
+includes these fields when a unique auxiliary sample and the primary sample
+share the same original logging minute. It preserves the auxiliary filename and timestamp in
 `canones_recovery_garage`.
 
 SD samples use the units in the CSV header. Solar radiation already in W/m²
@@ -76,7 +76,8 @@ downloads. The Pi can use its LAN connection for both. See the
 During internet outages, collection should continue while the Pi, gateway, LAN,
 and sensor reception remain available. Compare archive and export observation
 timestamps with collector and publisher logs to distinguish collection gaps from
-delayed uploads.
+delayed uploads. See the [disaster recovery runbook](disaster-recovery.md) for
+outage scenarios, archive backups, and restore checks.
 
 ## Commissioning
 
