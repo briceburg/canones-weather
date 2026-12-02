@@ -61,8 +61,8 @@ The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinne
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
 radiation maps to the gateway's light field. The driver normalizes that field
 to lux; the collector reverses its 126.7 conversion to restore W/m². Verify units and mapping against the
-raw gateway response. SD recovery currently fills outdoor fields. Garage history
-comes from the live collector archive. See [station requirements](../../docs/station.md).
+raw gateway response. See [station requirements](../../docs/station.md) for
+the fields eligible for SD recovery.
 
 ## Recover missing pilot observations
 

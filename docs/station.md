@@ -51,17 +51,17 @@ the permanent WeeWX archive and off-device backups independently.
 The [SD recovery timer](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
 can fill absent records within the latest 31 days of pilot history after live
 collection resumes. It reads primary monthly files such as `YYYYMMA.csv` and
-requires agreement between the local and epoch timestamps and alignment with the
-WeeWX archive minute. An off-grid gateway logging cycle can leave an entire
-outage unrecovered. A successful run with zero candidates only confirms that no
-rows qualified. Existing archive rows take precedence. WeeWX's built-in startup
-catch-up remains disabled.
+requires agreement between the local and epoch timestamps. A sample can fill the
+nearest WeeWX archive boundary within two minutes. If multiple primary samples
+qualify for the same interval, recovery leaves the gap. Existing archive rows
+take precedence. WeeWX's built-in startup catch-up remains disabled.
 
 The gateway also writes monthly auxiliary files such as
 `YYYYMMAllsensors_A.csv`. These contain the WN31 garage readings in
-`CH1 Temperature` when channel 1 is reporting. Current recovery uses only the
-primary files, so garage readings on the card remain outside the WeeWX archive
-unless the live collector recorded them.
+`CH1 Temperature` when channel 1 is reporting. Recovery includes the garage
+reading when a unique auxiliary sample and the primary sample share the same
+original logging minute. It preserves the auxiliary filename and timestamp in
+`canones_recovery_garage`.
 
 SD samples use the units in the CSV header. Solar radiation already in W/m²
 bypasses the live lux correction. Rain stays missing because counter differences

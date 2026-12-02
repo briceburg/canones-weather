@@ -30,7 +30,7 @@ def station_timezone(monkeypatch):
     time.tzset()
 
 
-def sd_file(rows):
+def sd_file(rows, *, auxiliary=False):
     stream = io.StringIO()
     fields = {
         "Outdoor Temperature(°F)": "68",
@@ -40,6 +40,8 @@ def sd_file(rows):
         "Wind Direction(deg)": "180",
         "Solar Rad(W/m2)": "316.81",
     }
+    if auxiliary:
+        fields = {"CH1 Temperature(°F)": "23"}
     writer = csv.DictWriter(stream, ["Time", "Timestamp", *fields])
     writer.writeheader()
     for stamp, overrides in rows:
@@ -98,6 +100,7 @@ def test_recovery_leaves_ambiguous_timestamps_missing():
         (START + 480, {}),
         (START + 600, {}),
         (START + 900, {}),
+        (START + 1053, {}),  # The logged epoch is 121 seconds short of the next boundary.
         (START + 1200, {"Time": "2026-11-21 12:30"}),
     ]
     body = sd_file(rows)
@@ -166,6 +169,7 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     )
     bodies = {
         "202611A.csv": sd_file([(START, {})]),
+        "202611Allsensors_B.csv": sd_file([(START + 305, {}), (START + 600, {})], auxiliary=True),
         "202611B.csv": sd_file(
             [
                 (START + 300, {}),
@@ -193,7 +197,7 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     monkeypatch.setattr(recover, "download", download)
     result = recover.run(config, dry_run=True)
     assert result["inserted"] == 0
-    assert result["candidates"] == 1
+    assert result["candidates"] == 2
     assert result["sd_rows_by_off_grid_minute"] == {1: 1}
     original = {path.name: path.read_bytes() for path in (tmp_path / "recovery").glob("*.csv")}
     bodies["202611A.csv"] = OSError("Gateway SD download unavailable")
@@ -202,5 +206,13 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     assert result["inserted"] == 0
     assert {path.name: path.read_bytes() for path in (tmp_path / "recovery").glob("*.csv")} == original
     bodies["202611A.csv"] = sd_file([(START, {})])
-    assert recover.run(config)["inserted"] == 1
+    assert recover.run(config)["inserted"] == 2
     assert recover.run(config)["inserted"] == 0
+    with recover.RecoveryManager.open(database) as manager:
+        assert manager.getRecord(START + 300)["extraTemp1"] == pytest.approx(-5)
+        assert manager.getRecord(START + 600)["extraTemp1"] is None
+        assert manager.getRecord(START + 600)["rain"] is None
+        assert manager.getSql("SELECT logged_at, source_file FROM canones_recovery_garage") == (
+            START + 331,
+            next((tmp_path / "recovery").glob("202611Allsensors_B-*.csv")).name,
+        )

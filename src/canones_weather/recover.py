@@ -27,9 +27,10 @@ from configobj import ConfigObj
 from canones_weather.station import load_station
 
 log = logging.getLogger(__name__)
-FILE_NAME = re.compile(r"\d{6}[A-Z]\.csv")
+FILE_NAME = re.compile(r"\d{6}(?:Allsensors_)?[A-Z]\.csv")
 MAX_BYTES = 16_000_000
 INTERVAL = 300
+MAX_ALIGNMENT_SECONDS = 120
 LOOKBACK = 31 * 86400
 UPPER_LIMITS = {"outHumidity": 100, "windDir": 360}
 FIELDS = {
@@ -40,6 +41,7 @@ FIELDS = {
     "Wind Direction": "windDir",
     "Solar Rad": "radiation",
 }
+GARAGE_FIELDS = {"CH1 Temperature": "extraTemp1"}
 UNITS = {
     "°C": "degree_C",
     "℃": "degree_C",
@@ -56,27 +58,28 @@ UNITS = {
 
 
 def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
-    """Convert primary-sensor samples only for missing archive intervals."""
+    """Convert SD samples close to a missing archive interval."""
+    fields = GARAGE_FIELDS if "Allsensors_" in name else FIELDS
     reader = csv.DictReader(io.StringIO(body.decode("utf-8-sig")), strict=True)
     columns = {}
     for header in reader.fieldnames or []:
         match = re.fullmatch(r"(.+)\(([^()]*)\)", header)
-        if match and match[1] in FIELDS:
-            field, unit = FIELDS[match[1]], match[2]
+        if match and match[1] in fields:
+            field, unit = fields[match[1]], match[2]
             if field in columns or unit not in UNITS:
                 raise ValueError(f"Ambiguous or unsupported SD column: {header}")
             target, group = weewx.units.getStandardUnitType(weewx.METRICWX, field)
             columns[field] = (header, UNITS[unit], target, group)
-    if not {"Time", "Timestamp"}.issubset(reader.fieldnames or []) or len(columns) != len(FIELDS):
-        raise ValueError("SD file lacks required primary sensor columns")
+    if not {"Time", "Timestamp"}.issubset(reader.fieldnames or []) or len(columns) != len(fields):
+        raise ValueError("SD file lacks required sensor columns")
     for raw in reader:
         # The gateway can be appending the final CSV line during a download.
         if None in raw or any(value is None for value in raw.values()):
             raise ValueError("Incomplete SD CSV row; retry a complete download")
         epoch = int(raw["Timestamp"])
-        stamp = epoch - epoch % 60
-        candidate = stamp in missing
-        phase = (stamp % INTERVAL) // 60
+        stamp = (epoch + INTERVAL // 2) // INTERVAL * INTERVAL
+        candidate = stamp in missing and abs(epoch - stamp) <= MAX_ALIGNMENT_SECONDS
+        phase = epoch % INTERVAL // 60
         if not candidate and (not phase or off_grid_minutes is None):
             continue
         try:
@@ -86,16 +89,16 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
         if local.strftime("%Y-%m-%d %H:%M") != raw["Time"]:
             continue
         matches_month = local.strftime("%Y%m") == name[:6]
+        # Count timestamp-consistent primary rows, including rows eligible for recovery.
+        if matches_month and phase and off_grid_minutes is not None:
+            off_grid_minutes[phase] += 1
         if not candidate:
-            # Count timestamp-consistent rows across inspected files, even outside the gaps.
-            if matches_month:
-                off_grid_minutes[phase] += 1
             continue
         if not matches_month:
             raise ValueError("SD record date does not match its file month")
         values = {}
         for field, (header, unit, target, group) in columns.items():
-            if raw[header] in ("", "--"):
+            if raw[header] in ("", "--", "---"):
                 continue
             try:
                 value = weewx.units.convert((float(raw[header]), unit, group), target)[0]
@@ -103,7 +106,7 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
                 raise ValueError(f"Unsupported units in {header}") from error
             if (
                 not math.isfinite(value)
-                or (field != "outTemp" and value < 0)
+                or (field not in ("outTemp", "extraTemp1") and value < 0)
                 or value > UPPER_LIMITS.get(field, math.inf)
             ):
                 raise ValueError(f"Invalid SD observation in {header}")
@@ -152,6 +155,7 @@ class RecoveryManager(weewx.manager.DaySummaryManager):
         if update:
             raise ValueError("Recovery cannot overwrite observations")
         source, logged_at = record["_source_file"], record["_logged_at"]
+        garage_source = record.get("_garage_source")
         record = {key: value for key, value in record.items() if not key.startswith("_")}
         cursor.execute("SAVEPOINT sd_record")
         try:
@@ -160,6 +164,11 @@ class RecoveryManager(weewx.manager.DaySummaryManager):
                 "INSERT INTO canones_recovery (dateTime, logged_at, source_file) VALUES (?, ?, ?)",
                 (record["dateTime"], logged_at, source),
             )
+            if garage_source:
+                cursor.execute(
+                    "INSERT INTO canones_recovery_garage (dateTime, logged_at, source_file) VALUES (?, ?, ?)",
+                    (record["dateTime"], *garage_source),
+                )
         except Exception:
             cursor.execute("ROLLBACK TO sd_record")
             raise
@@ -175,6 +184,11 @@ def apply_recovery(manager, records):
             "CREATE TABLE IF NOT EXISTS canones_recovery "
             "(dateTime INTEGER PRIMARY KEY, logged_at INTEGER NOT NULL, source_file TEXT NOT NULL)"
         )
+        if any("_garage_source" in record for record in records):
+            cursor.execute(
+                "CREATE TABLE IF NOT EXISTS canones_recovery_garage "
+                "(dateTime INTEGER PRIMARY KEY, logged_at INTEGER NOT NULL, source_file TEXT NOT NULL)"
+            )
     return manager.addRecord(records, log_success=False, update=False)
 
 
@@ -232,7 +246,11 @@ def run(config, *, dry_run=False):
 def read_candidates(host, hostname, missing, zone, cache):
     if not missing:
         return [], [], Counter()
-    months = {datetime.fromtimestamp(stamp, zone).strftime("%Y%m") for stamp in missing}
+    months = {
+        datetime.fromtimestamp(stamp + offset, zone).strftime("%Y%m")
+        for stamp in missing
+        for offset in (-MAX_ALIGNMENT_SECONDS, MAX_ALIGNMENT_SECONDS)
+    }
     info = json.loads(download(f"http://{host}/get_sdmmc_info"))
     if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
         raise ValueError("A healthy SD card with five-minute logging is required")
@@ -258,7 +276,11 @@ def read_candidates(host, hostname, missing, zone, cache):
             if not body.startswith(previous):
                 raise ValueError("Previously validated SD history was rewritten or truncated")
             file_phases = Counter()
-            parsed = list(sd_records(cache_name, body, zone, missing, off_grid_minutes=file_phases))
+            parsed = list(
+                sd_records(
+                    cache_name, body, zone, missing, off_grid_minutes=None if "Allsensors_" in name else file_phases
+                )
+            )
             if body != previous:
                 temporary = cached.with_suffix(".tmp")
                 temporary.write_bytes(body)
@@ -269,7 +291,18 @@ def read_candidates(host, hostname, missing, zone, cache):
             log.error("SD file %s could not be validated: %s", name, error)
             failures.append(name)
     failed_months = {name[:6] for name in failures}
-    records = plan_recovery(rows for name, rows in snapshots.items() if name[:6] not in failed_months)
+    primary, auxiliary = [], []
+    for name, rows in snapshots.items():
+        if name[:6] not in failed_months:
+            (auxiliary if "Allsensors_" in name else primary).append(rows)
+    records = plan_recovery(primary)
+    garage_by_stamp = {row["dateTime"]: row for row in plan_recovery(auxiliary)}
+    for record in records:
+        garage = garage_by_stamp.get(record["dateTime"])
+        # Join the two gateway logs before treating them as one archive sample.
+        if garage and garage["_logged_at"] // 60 == record["_logged_at"] // 60:
+            record["extraTemp1"] = garage["extraTemp1"]
+            record["_garage_source"] = (garage["_logged_at"], garage["_source_file"])
     return records, failures, off_grid_minutes
 
 
