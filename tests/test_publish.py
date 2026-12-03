@@ -137,8 +137,8 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
-    key = "canones/history/daily.json"
-    objects[key] = gzip.decompress(objects[key])
+    daily_key = "canones/history/daily.json"
+    objects[daily_key] = gzip.decompress(objects[daily_key])
     old_config = config
     config = {**config, "source_root": tmp_path / "replacement-public"}
 
@@ -171,7 +171,7 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     replacement_state = tmp_path / "replacement"
     publish(config, state_dir=replacement_state)
 
-    after = json.loads(gzip.decompress(objects[key]))
+    after = json.loads(gzip.decompress(objects[daily_key]))
     assert after["record_started_at"] == "2026-11-24T20:00:00Z"
     assert after["rows"] == [
         {"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5},
