@@ -1,3 +1,4 @@
+import gzip
 import json
 import re
 from html import escape
@@ -36,7 +37,11 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
         name = request.full_url.split("/canones/", 1)[1]
         if name not in payloads:
             raise FileNotFoundError(name)
-        return BytesIO(json.dumps(payloads[name]).encode())
+        body = json.dumps(payloads[name]).encode()
+        if name == "history/daily.json":
+            assert request.get_header("Accept-encoding") == "gzip"
+            body = gzip.compress(body)
+        return BytesIO(body)
 
     monkeypatch.setattr("canones_weather.site.urlopen", fetch)
     monkeypatch.setenv("CF_PAGES_URL", "https://build.iceburg-weather.pages.dev")
