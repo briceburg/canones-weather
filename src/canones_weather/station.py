@@ -7,6 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 METADATA_PATH = Path(__file__).with_name("station.json")
+HISTORY_RETENTION_DAYS = 90
 HISTORY_FILES = {cadence: f"history/{cadence}.json" for cadence in ("daily", "hourly", "recent")}
 
 
@@ -62,3 +63,14 @@ def validate_live_feed(documents, *, check_watermarks=True):
         if check_watermarks and (through > observed_at or (cadence == "recent" and through != observed_at)):
             raise ValueError(f"{path} does not match the current observation interval")
     return deployment
+
+
+def archive_generation_start(manager):
+    """The first live record identifies a collector even after SD backfill."""
+    if "canones_recovery" not in manager.connection.tables():
+        return manager.firstGoodStamp()
+    row = manager.getSql(
+        "SELECT dateTime FROM archive WHERE dateTime NOT IN (SELECT dateTime FROM canones_recovery) "
+        "ORDER BY dateTime LIMIT 1"
+    )
+    return row[0] if row else None

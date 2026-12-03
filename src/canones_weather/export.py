@@ -13,7 +13,7 @@ import weewx.xtypes
 from weeutil.weeutil import TimeSpan, archiveDaySpan, intervalgen, startOfDay
 
 from canones_weather.jsonio import write_json
-from canones_weather.station import HISTORY_FILES, load_station
+from canones_weather.station import HISTORY_FILES, HISTORY_RETENTION_DAYS, archive_generation_start, load_station
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +24,7 @@ class ExportCache:
     def __init__(self):
         self.revision = None
         self.summaries = {}
+        self.detail_through = None
 
 
 def iso(timestamp):
@@ -34,21 +35,53 @@ def number(value):
     return round(float(value), 4) if value is not None and math.isfinite(float(value)) else None
 
 
+# The durable detail contains the same measurement fields as the recent chart feed.
+HISTORY_FIELDS = (
+    ("temperature_c", "outTemp", "avg", "degree_C"),
+    ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
+    ("humidity_pct", "outHumidity", "avg", "percent"),
+    ("wind_speed_m_s", "windSpeed", "avg", "meter_per_second"),
+    ("wind_gust_m_s", "windGust", "max", "meter_per_second"),
+    ("rain_mm", "rain", "sum", "mm"),
+    ("solar_w_m2", "radiation", "avg", "watt_per_meter_squared"),
+)
+
+
+def detail_days(manager, start, stop):
+    recovered = {}
+    if "canones_recovery" in manager.connection.tables():
+        recovered = dict(
+            manager.genSql(
+                "SELECT dateTime, logged_at FROM canones_recovery WHERE dateTime > ? AND dateTime <= ?", (start, stop)
+            )
+        )
+    days = {}
+    for record in manager.genBatchRecords(start, stop):
+        metric = weewx.units.to_std_system(
+            {"usUnits": record["usUnits"], **{obs: record.get(obs) for _, obs, _, _ in HISTORY_FIELDS}}, weewx.METRICWX
+        )
+        at = iso(record["dateTime"])
+        days.setdefault(at[:10], []).append(
+            {
+                "at": at,
+                **{field: number(metric.get(obs)) for field, obs, _, _ in HISTORY_FIELDS},
+                **(
+                    {"source": "sd", "logged_at": iso(recovered[record["dateTime"]])}
+                    if record["dateTime"] in recovered
+                    else {}
+                ),
+            }
+        )
+    return days
+
+
 def history_rows(manager, start, stop, interval):
     if start >= stop:
         return []
     recent = interval == 300
     spans = list(intervalgen(start, stop, interval))
     rows = {(span.stop if recent else span.start): {"at": iso(span.stop if recent else span.start)} for span in spans}
-    fields = [
-        ("temperature_c", "outTemp", "avg", "degree_C"),
-        ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
-        ("humidity_pct", "outHumidity", "avg", "percent"),
-        ("wind_speed_m_s", "windSpeed", "avg", "meter_per_second"),
-        ("wind_gust_m_s", "windGust", "max", "meter_per_second"),
-        ("rain_mm", "rain", "sum", "mm"),
-        ("solar_w_m2", "radiation", "avg", "watt_per_meter_squared"),
-    ]
+    fields = list(HISTORY_FIELDS)
     if not recent:
         fields += [
             ("temperature_min_c", "outTemp", "min", "degree_C"),
@@ -88,6 +121,30 @@ def export(manager, record, output_root, *, cache=None):
             if cache.revision == revision:
                 previous = cache.summaries
         current, history = documents(manager, record, previous)
+        stamp = record["dateTime"]
+        earliest = stamp - HISTORY_RETENTION_DAYS * 86400
+        detail_start = earliest // 86400 * 86400 - 1
+        if previous and cache.detail_through is not None:
+            # Rewrite the last touched UTC day, including across midnight.
+            detail_start = min(cache.detail_through, stamp) // 86400 * 86400 - 1
+        days = detail_days(manager, detail_start, stamp)
+    detail_root = root / "history" / "detail"
+    for date, rows in days.items():
+        write_json(
+            detail_root / f"{date}.json",
+            {
+                "schema_version": 1,
+                "kind": "live",
+                "station_id": current["station"]["id"],
+                "deployment": current["deployment"],
+                "date": date,
+                "rows": rows,
+            },
+            if_changed=True,
+        )
+    for path in detail_root.glob("????-??-??.json"):
+        if path.stem < iso(earliest)[:10]:
+            path.unlink(missing_ok=True)
     for cadence, data in history.items():
         path = root / HISTORY_FILES[cadence]
         if data is not previous.get(cadence) or not path.is_file():
@@ -95,6 +152,7 @@ def export(manager, record, output_root, *, cache=None):
     write_json(root / "current.json", current, if_changed=True)
     if revision is not None:
         cache.revision = revision
+        cache.detail_through = stamp
         cache.summaries = {cadence: history[cadence] for cadence in ("daily", "hourly")}
 
 
@@ -103,12 +161,13 @@ def documents(manager, record, previous=None):
     metric = weewx.units.to_std_system(record, weewx.METRICWX)
     timestamp = record["dateTime"]
     first = manager.firstGoodStamp()
+    generation_start = archive_generation_start(manager)
     start = archiveDaySpan(first).start
     hourly_stop = int(timestamp // 3600) * 3600
     day_start = startOfDay(timestamp)
     deployment = {
         "phase": "pilot",
-        "dataset_id": f"pilot-{first}",
+        "dataset_id": f"pilot-{generation_start}",
         "notice": (
             "Pilot observations: sensor placement is provisional. Earlier primary temperature and humidity may "
             "come from the former garage WN32. Wunderground/CWOP publishing is disabled."
@@ -149,6 +208,7 @@ def documents(manager, record, previous=None):
         **envelope,
         "station": station,
         "observed_at": iso(timestamp),
+        "generation_started_at": iso(generation_start),
         "garage": {
             "source": "GW3000 WN31 channel 1",
             "temperature_c": number(metric.get("extraTemp1")),
@@ -181,6 +241,6 @@ class JSONReport(weewx.engine.StdService):
         try:
             manager = self.engine.db_binder.get_manager("wx_binding")
             export(manager, event.record, self.output_root, cache=self.cache)
-            log.info("Exported pilot observation at %s", iso(event.record["dateTime"]))
+            log.debug("Exported pilot observation at %s", iso(event.record["dateTime"]))
         except Exception:
             log.exception("JSON export failed; archive collection continues")

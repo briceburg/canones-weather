@@ -27,14 +27,14 @@ import weewx.manager
 import weewx.units
 from configobj import ConfigObj
 
-from canones_weather.station import load_station
+from canones_weather.station import HISTORY_RETENTION_DAYS, archive_generation_start, instant, load_station
 
 log = logging.getLogger(__name__)
 FILE_NAME = re.compile(r"\d{6}(?:Allsensors_)?[A-Z]\.csv")
 MAX_BYTES = 16_000_000
 INTERVAL = 300
 MAX_ALIGNMENT_SECONDS = 120
-LOOKBACK = 31 * 86400
+LOOKBACK = HISTORY_RETENTION_DAYS * 86400
 UPPER_LIMITS = {"outHumidity": 100, "extraHumid1": 100, "windDir": 360}
 FIELDS = {
     "Outdoor Temperature": "outTemp",
@@ -141,7 +141,7 @@ def missing_intervals(query, first, last, now, *, mask=None):
     if mask is not None:
         begin, end = mask
         if not start <= begin <= end <= stop:
-            raise ValueError("Simulated gap must fit inside the closed 31-day recovery window")
+            raise ValueError("Simulated gap must fit inside the closed 90-day recovery window")
         return set(range(begin, end + 1, INTERVAL))
     existing = {row[0] for row in query("SELECT dateTime FROM archive WHERE dateTime BETWEEN ? AND ?", (start, stop))}
     return set(range(start, stop + 1, INTERVAL)) - existing
@@ -241,9 +241,20 @@ def run(config, *, dry_run=False):
         raise ValueError("Automatic SD recovery is limited to the unverified pilot dataset")
     with (cache / "lock").open("w") as lock, RecoveryManager.open(database) as manager:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if manager.first_timestamp is None or current["deployment"]["dataset_id"] != f"pilot-{manager.first_timestamp}":
+        generation_start = archive_generation_start(manager)
+        dataset_id = current["deployment"]["dataset_id"]
+        if generation_start is None or dataset_id != f"pilot-{generation_start}":
             raise ValueError("Recovery archive does not match the published pilot dataset")
-        missing = missing_intervals(manager.genSql, manager.first_timestamp, manager.last_timestamp, time.time())
+        first = manager.first_timestamp
+        boundary_path = config["CanonesJSON"].get("recovery_boundary")
+        if boundary_path:
+            try:
+                boundary = json.loads(Path(boundary_path).read_text())
+            except FileNotFoundError:
+                boundary = {}
+            if boundary.get("dataset_id") == dataset_id:
+                first = min(first, int(instant(boundary["previous_at"]).timestamp()))
+        missing = missing_intervals(manager.genSql, first, manager.last_timestamp, time.time())
 
         def read_file(name):
             base = f"http://{host}" if name == "get_sdmmc_info" else f"http://{address.hostname}:81"
@@ -252,6 +263,7 @@ def run(config, *, dry_run=False):
         records, failures, off_grid_minutes = read_candidates(read_file, missing, zone, cache=cache)
         inserted = 0 if dry_run else apply_recovery(manager, records)
         return {
+            "missing": len(missing),
             "candidates": len(records),
             "inserted": inserted,
             "failed_files": failures,
@@ -281,15 +293,15 @@ def read_candidates(read_file, missing, zone, *, cache=None):
     }
     snapshots, failures = {}, []
     off_grid_minutes = Counter()
-    downloaded = 0
+    downloaded = Counter()
     for name in sd_inventory(read_file):
         if name[:6] not in months:
             continue
         try:
             body = read_file(name)
-            downloaded += len(body)
-            if downloaded > MAX_BYTES:
-                raise ValueError("SD recovery batch exceeds the download limit")
+            downloaded[name[:6]] += len(body)
+            if downloaded[name[:6]] > MAX_BYTES:
+                raise ValueError("SD recovery month exceeds the download limit")
             if not body.endswith(b"\n"):
                 raise ValueError("Incomplete SD CSV download")
             # The first header/data lines identify one append-only log generation.
@@ -338,7 +350,7 @@ def rain_audit(read_file, connection, zone, window):
     """Compare a closed archive window with bounds from original SD sample times."""
     start, end = window
     if not 0 < end - start <= LOOKBACK:
-        raise ValueError("Rain audit requires an increasing window of at most 31 days")
+        raise ValueError("Rain audit requires an increasing window of at most 90 days")
     first, last = start - INTERVAL, end + INTERVAL
     months = {datetime.fromtimestamp(stamp, zone).strftime("%Y%m") for stamp in (*range(first, last, 86400), last)}
     counters = {}
@@ -477,6 +489,15 @@ def main():
         result = replay(*args.replay, mask=args.mask, rain_window=args.rain_window)
     else:
         result = run(ConfigObj(str(args.config)), dry_run=args.dry_run)
+    if args.config and not args.dry_run:
+        report = log.info if result["inserted"] or result["failed_files"] else log.debug
+        report(
+            "SD recovery: %d gaps, %d eligible, %d inserted, %d files failed",
+            result["missing"],
+            result["candidates"],
+            result["inserted"],
+            len(result["failed_files"]),
+        )
     print(json.dumps(result))
     return bool(result["failed_files"])
 

@@ -305,3 +305,92 @@ def test_rain_audit_reports_window_bounds_without_assigning_intervals(tmp_path):
     ambiguous = recover.replay(archive, tmp_path, rain_window=(START, START + 300))
     assert ambiguous["rain_audit"]["sd_lower_mm"] == 0
     assert ambiguous["rain_audit"]["sd_upper_mm"] == 0.254
+
+
+def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, object_store):
+    from canones_weather.publish import publish
+
+    def make_archive(name, start, end):
+        database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / f"{name}.sdb")}
+        with weewx.manager.DaySummaryManager.open_with_create(
+            database, schema=weewx.schemas.wview_extended.schema
+        ) as manager:
+            manager.addRecord([record(start), record(end)])
+            export(manager, record(end), tmp_path / name)
+        return database
+
+    _, objects, _ = object_store
+    destination = {
+        "bucket": "test",
+        "endpoint_url": "https://example.r2.cloudflarestorage.com",
+        "key_prefix": "canones",
+    }
+    make_archive("old", START - 300, START)
+    publish({**destination, "source_root": tmp_path / "old"}, state_dir=tmp_path / "old-publisher")
+
+    database = make_archive("new", START + 900, START + 1200)
+    publisher = {**destination, "source_root": tmp_path / "new"}
+    state = tmp_path / "new-publisher"
+    publish(publisher, state_dir=state)
+
+    config = {
+        "WEEWX_ROOT": str(tmp_path),
+        "EcowittHttp": {"ip_address": "gateway.example"},
+        "CanonesJSON": {
+            "output_root": str(tmp_path / "new"),
+            "recovery_boundary": str(state / "recovery-boundary.json"),
+        },
+        "DataBindings": {
+            "wx_binding": {
+                "database": "archive_sqlite",
+                "table_name": "archive",
+                "manager": "weewx.manager.DaySummaryManager",
+            }
+        },
+        "Databases": {"archive_sqlite": {"database_name": database["database_name"], "database_type": "SQLite"}},
+        "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite"}},
+    }
+    name = "202611A.csv"
+    files = {
+        "get_sdmmc_info": json.dumps(
+            {
+                "sd_status": "normal",
+                "info": {"Interval": "5"},
+                "file_list": [{"name": name, "type": "file"}],
+            }
+        ).encode(),
+        name: sd_file([(START + 300, {}), (START + 600, {})]),
+    }
+    monkeypatch.setattr(recover, "download", lambda url: files[url.rsplit("/", 1)[-1]])
+    assert recover.run(ConfigObj(config))["inserted"] == 2
+    with recover.RecoveryManager.open(database) as manager:
+        export(manager, manager.getRecord(START + 1200), publisher["source_root"])
+        assert manager.firstGoodStamp() == START + 300
+    assert recover.run(ConfigObj(config))["missing"] == 0
+
+    publish(publisher, state_dir=state)
+    detail = json.loads(objects["canones/history/detail/2026-11-21.json"])
+    assert len(detail["rows"]) == 6
+    recovered = [row for row in detail["rows"] if row.get("source") == "sd"]
+    assert len(recovered) == 2 and all(row["logged_at"] and row["rain_mm"] is None for row in recovered)
+    current = json.loads(objects["canones/current.json"])
+    assert current["deployment"]["dataset_id"] == f"pilot-{START + 900}"
+
+
+def test_sd_download_budget_is_independent_per_month(monkeypatch):
+    october = int(datetime(2026, 10, 1, 12, tzinfo=ZONE).timestamp())
+    files = {
+        "202610A.csv": sd_file([(october, {})]),
+        "202611A.csv": sd_file([(START, {})]),
+    }
+    monkeypatch.setattr(recover, "MAX_BYTES", max(map(len, files.values())))
+    files["get_sdmmc_info"] = json.dumps(
+        {
+            "sd_status": "normal",
+            "info": {"Interval": "5"},
+            "file_list": [{"name": name, "type": "file"} for name in files],
+        }
+    ).encode()
+    rows, failures, _ = recover.read_candidates(files.__getitem__, {october, START}, ZONE)
+    assert not failures
+    assert [row["dateTime"] for row in rows] == [october, START]
