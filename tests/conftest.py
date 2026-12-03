@@ -29,13 +29,20 @@ def object_store(monkeypatch):
         uploaded.append(request)
 
     def paginate(**request):
-        return [{"Contents": [{"Key": key} for key in objects if key.startswith(request["Prefix"])]}]
+        return [
+            {
+                "Contents": [
+                    {"Key": key, "Size": len(body)}
+                    for key, body in objects.items()
+                    if key.startswith(request["Prefix"])
+                ]
+            }
+        ]
 
     client = SimpleNamespace(
         get_object=get_object,
         put_object=put_object,
         get_paginator=lambda _: SimpleNamespace(paginate=paginate),
-        delete_object=lambda **request: objects.pop(request["Key"]),
     )
     monkeypatch.setattr("canones_weather.publish.publishing_client", lambda _: client)
     return client, objects, uploaded

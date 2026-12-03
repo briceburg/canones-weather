@@ -105,18 +105,16 @@ During internet outages, collection should continue while the Pi, gateway, LAN,
 and sensor reception remain available. Compare archive and export observation
 timestamps with collector and publisher logs to distinguish collection gaps from
 delayed uploads. See the [disaster recovery runbook](disaster-recovery.md) for
-outage scenarios, archive backups, and restore checks.
+outage scenarios and replacement Pi recovery.
 
 ## Commissioning
 
 1. Mount the WS90 in its permanent location and confirm the garage WN31 is on channel 1.
 2. Validate primary temperature/humidity, channel mapping, sensor-loss behavior,
    rainfall, wind, elevation, and pressure configuration.
-3. Take an off-device pilot backup and preserve its archive. Start a separate
-   commissioned archive and dataset; do not backfill it with unverified pilot data.
-4. Publish the new dataset at the existing URLs and verify its public values and
-   timestamps. Remove the pilot notice only with verified sensor provenance.
-5. Configure Wunderground/CWOP station identities and credentials separately,
+3. Keep verified observations in a separate dataset. Confirm its public values
+   and timestamps before removing the pilot notice.
+4. Configure Wunderground/CWOP station identities and credentials separately,
    and inspect the actual outbound fields before enabling submissions.
 
 After activation, verify CWOP/MADIS station lookup and quality-control results,

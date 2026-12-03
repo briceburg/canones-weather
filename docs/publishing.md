@@ -18,7 +18,6 @@ visibility after activation. Sending packets alone does not prove ingestion.
 CWOP/MADIS distribution is separate from GHCN-Daily, the climate archive used for
 Abiquiu Dam. CWOP membership does not promise a GHCN station identifier, permanent
 GHCN archiving, use by every downstream service, or appearance in web searches.
-Keep the local archive and backups independently.
 
 Wunderground provides another public personal-station directory and observation
 page. Use the same verified outdoor fields and station metadata. Keep the CWOP

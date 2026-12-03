@@ -28,8 +28,8 @@ WeeWX collects and buffers locally. The gateway SD card records independently.
 A replacement Pi can start collecting on a blank disk. It reads the last
 durable observation in R2 and uses its own first observation to close the gap
 for SD recovery. Publishing must preserve the existing history and retry when
-R2 is unavailable. Apply changes to the affected dates without replacing
-earlier dates or losing updates from a concurrent publish.
+R2 is unavailable. Use conditional writes when merging or retiring dated detail. The
+[data contract](data.md#retained-five-minute-observations) describes retention.
 
 The browser keeps its current feeds: five-minute observations for the latest
 24 hours, hourly summaries for short comparisons, and daily summaries for

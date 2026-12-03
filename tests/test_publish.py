@@ -5,7 +5,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from canones_weather.jsonio import write_json
-from canones_weather.publish import expire_detail, main, publish
+from canones_weather.publish import EXPIRED_DETAIL, expire_detail, main, merge_detail, publish
 
 
 @pytest.fixture
@@ -209,24 +209,59 @@ def test_publish_cli_logs_rejected_credential_without_response_details(tmp_path,
     assert "private service response" not in caplog.text
 
 
-def test_detail_expiry_retains_dates_without_a_daily_summary(object_store):
-    client, objects, _ = object_store
+def test_detail_expiry_retains_uncovered_dates_and_seals_covered_dates(object_store):
+    client, objects, uploaded = object_store
     base = "canones/history/detail/"
-    objects["canones/history/daily.json"] = json.dumps(
-        {
-            "rows": [
-                {"at": "2026-08-02T06:00:00Z", "rain_mm": 1},
-                {"at": "2026-08-04T06:00:00Z", "rain_mm": None, "temperature_c": 10},
-            ],
-        }
-    ).encode()
+    objects["canones/history/daily.json"] = gzip.compress(
+        json.dumps(
+            {
+                "rows": [
+                    {"at": "2026-08-02T06:00:00Z", "rain_mm": 1},
+                    {"at": "2026-08-03T06:00:00Z", "temperature_c": 10},
+                ],
+            }
+        ).encode()
+    )
     covered = "2026-08-03.json"
     uncovered = "2026-08-04.json"
-    # A record ending at local midnight belongs to the previous summary day.
-    objects[base + covered] = json.dumps({"rows": [{"at": "2026-08-03T06:00:00Z", "rain_mm": 1}]}).encode()
-    objects[base + uncovered] = json.dumps({"rows": [{"at": "2026-08-04T06:05:00Z", "rain_mm": 0}]}).encode()
+    # One UTC file spans two station days. The interval ending at local
+    # midnight counts toward the earlier day.
+    objects[base + covered] = json.dumps(
+        {
+            "rows": [
+                {"at": "2026-08-03T06:00:00Z", "rain_mm": 1},
+                {"at": "2026-08-03T06:05:00Z", "temperature_c": 10},
+            ]
+        }
+    ).encode()
+    objects[base + uncovered] = gzip.compress(
+        json.dumps({"rows": [{"at": "2026-08-04T06:05:00Z", "rain_mm": 0}]}).encode()
+    )
     receipts = {f"history/detail/{covered}": "old", f"history/detail/{uncovered}": "old"}
 
     assert expire_detail(client, "test-weather", "canones", "2026-09-01", receipts) == 1
     assert set(receipts) == {f"history/detail/{uncovered}"}
-    assert base + uncovered in objects and base + covered not in objects
+    assert objects[base + uncovered].startswith(b"\x1f\x8b")
+    assert objects[base + covered] == EXPIRED_DETAIL
+    assert merge_detail(json.loads(EXPIRED_DETAIL), {"rows": [{"rain_mm": 2}]}) == {"expired": True}
+    assert expire_detail(client, "test-weather", "canones", "2026-09-01", receipts) == 0
+    assert len(uploaded) == 1
+
+
+def test_detail_expiry_leaves_a_concurrently_updated_object_intact(object_store):
+    client, objects, _ = object_store
+    key = "canones/history/detail/2026-08-03.json"
+    objects["canones/history/daily.json"] = b'{"rows":[{"at":"2026-08-02T06:00:00Z","rain_mm":1}]}'
+    objects[key] = b'{"rows":[{"at":"2026-08-03T06:00:00Z","rain_mm":1}]}'
+    corrected = b'{"rows":[{"at":"2026-08-03T06:00:00Z","rain_mm":1,"temperature_c":10}]}'
+
+    def change_before_retirement(**request):
+        assert request["Key"] == key and request["IfMatch"]
+        objects[key] = corrected
+        raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
+
+    client.put_object = change_before_retirement
+    receipts = {"history/detail/2026-08-03.json": "old"}
+    assert expire_detail(client, "test-weather", "canones", "2026-09-01", receipts) == 0
+    assert objects[key] == corrected
+    assert receipts == {"history/detail/2026-08-03.json": "old"}
