@@ -22,9 +22,37 @@ records. Use standard aggregation: average temperatures, vector-aggregated wind
 direction, maximum observed gust, and interval rain totals. Verify field mapping,
 units, timestamps, and gust capture against the gateway observations.
 
-Keep the full archive on the Pi with consistent off-device backups. The publisher
-checks for changed public snapshots every five minutes, independently of website
-deployments. See the [public data contract](data.md) for each snapshot's cadence.
+The publisher checks for changed public snapshots every five minutes,
+independently of website deployments. See the [public data contract](data.md)
+for each snapshot's cadence.
+
+## Satellite backhaul
+
+Allow **64 kbit/s of sustained available throughput in each direction** for
+the WS90 and Garage WN31 at the five-minute publishing cadence. Size for the
+heaviest scheduled publish, when the recent feed, almost a full UTC day of
+detail, the hourly feed, and the daily history can all change in the same
+cycle. The publisher downloads prior objects before it merges and uploads
+them, so budget for both directions.
+
+| Additional temperature-only channels | Estimated peak gzip payload per direction after ten years | Recommended available throughput per direction |
+| --- | ---: | ---: |
+| 0 | 250 kB | 64 kbit/s |
+| 4 | 420 kB | 128 kbit/s |
+| 10 | 680 kB | 256 kbit/s |
+
+For planning, use `250 + 43 × added channels` kB per direction. This
+extrapolates measured gzip sizes to a full 30-day hourly window, about 3,650
+daily rows, and two full five-minute windows. The per-channel estimate adds
+one temperature in each five-minute record and average, minimum, and maximum
+in each summary. Use measured sizes for sensors that publish more fields.
+The payload-only floor for a five-minute slot is
+`8 × (download kB + upload kB) / 300` kbit/s when the transfers are serial
+and the rates are symmetric. The recommendations leave most of the slot
+available for request latency, retries, and variation. They use available
+throughput at the Pi after other traffic, regardless of the plan's advertised
+speed. First-time uploads, conversion of plain objects, and recovery after
+an outage can take longer than one slot.
 
 ## Sensor mapping
 
@@ -45,8 +73,8 @@ The GW3000 SD card and WeeWX archive are both configured for five-minute logging
 WeeWX polls live data every 20 seconds. The gateway can start its five-minute
 cycle on a different minute from the WeeWX archive. The card records independently
 of the Pi while the gateway has power and receives sensor data. It cannot recover
-readings from before recording began or while power or reception was lost. Retain
-the permanent WeeWX archive and off-device backups independently.
+readings from before recording began or while power or reception was lost. See
+[disaster recovery](disaster-recovery.md) for R2 retention and outage behavior.
 
 The [SD recovery timer](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
 can fill absent records within the latest 90 days of pilot history after live
