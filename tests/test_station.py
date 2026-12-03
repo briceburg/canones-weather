@@ -3,7 +3,6 @@ import re
 from html import escape
 from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import weewx
@@ -53,7 +52,7 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
     check_pages_history(ROOT)
 
 
-def test_rename_updates_presentation_without_changing_observations_or_identity(tmp_path, monkeypatch):
+def test_rename_updates_presentation_without_changing_observations_or_identity(tmp_path, monkeypatch, object_store):
     metadata = station.load_station()
     metadata_path = tmp_path / "station.json"
     metadata_path.write_text(json.dumps(metadata))
@@ -62,11 +61,7 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(t
     site = tmp_path / "dist"
     record = {"dateTime": 1794626100, "usUnits": weewx.METRICWX, "interval": 5, "outTemp": 12.5}
     database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    uploads = []
-    monkeypatch.setattr(
-        "canones_weather.publish.publishing_client",
-        lambda config: SimpleNamespace(put_object=lambda **obj: uploads.append(obj)),
-    )
+    _, _, uploads = object_store
     publisher = {
         "source_root": str(public),
         "bucket": "test-weather",
@@ -107,9 +102,9 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(t
     assert current == before_current
     assert [(public / path).read_bytes() for path in history_files] == before_history
     assert [obj["Key"] for obj in uploads] == [
-        f"canones/{path}" for path in [*history_files, "current.json", "current.json"]
+        f"canones/{path}" for path in ["history/detail/2026-11-14.json", *history_files, "current.json", "current.json"]
     ]
-    assert json.loads(uploads[-1]["Body"]) == current
+    assert json.loads(uploads[-1]["Body"]) == {**current, "record_started_at": current["generation_started_at"]}
 
     sample = json.loads((site / "canones/data/sample/current.json").read_text())
     before_sample["station"]["name"] = name

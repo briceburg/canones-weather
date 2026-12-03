@@ -82,6 +82,7 @@ sudo -u canones-weather /opt/canones-weather/.venv/bin/python \
 The preview saves validated SD CSVs under the pilot's private `recovery/`
 directory and reports the number of eligible records. The timer reports
 insertions and download failures in `journalctl -u canones-weather-recover.service`.
+The manual preview includes a JSON summary even when there are no candidates.
 `sd_rows_by_off_grid_minute` counts off-grid samples in the primary files inspected
 for months with archive gaps. A key of `1` counts samples one minute past the
 five-minute boundary. These counts describe the downloaded logs. The next
@@ -102,7 +103,7 @@ uv run --locked --group station python -m canones_weather.recover \
 
 Add `--mask FIRST LAST` to simulate an outage across an inclusive range of
 five-minute interval ends. Supply ISO 8601 timestamps with offsets. The range
-must fit inside the closed 31-day recovery window in the backup. Replay uses
+must fit inside the closed 90-day recovery window in the backup. Replay uses
 the live recovery parser and matcher. It reports proposed rows with original
 sample timestamps, unfilled interval ends, and failed files. It opens the
 backup read-only and reads the saved files without contacting the gateway.
@@ -161,8 +162,12 @@ JSON and website assets. To verify a backup, restore it into a separate SQLite
 database, run `PRAGMA integrity_check`, and check the latest observation and
 recovery provenance before relying on it. Public JSON contains chart snapshots.
 Use the SQLite backup command for an archive that the collector is writing.
-See [disaster recovery](../../docs/disaster-recovery.md) for the restore sequence
-and coverage by outage type.
+To restore a verified copy, stop the weather collector and its SD recovery timer.
+Preserve the old archive and its SQLite sidecars. Install the verified copy at
+the configured archive path with the collector's ownership and access. Resume
+collection, verify the next archive record and the published timestamp, then
+restart SD recovery. See [public history and outage recovery](../../docs/disaster-recovery.md)
+for coverage by outage type.
 
 ## Publish to R2
 

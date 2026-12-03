@@ -1,9 +1,10 @@
-from types import SimpleNamespace
+import json
 
 import pytest
+from botocore.exceptions import ClientError
 
 from canones_weather.jsonio import write_json
-from canones_weather.publish import main, publish
+from canones_weather.publish import expire_detail, main, publish
 
 
 @pytest.fixture
@@ -77,23 +78,28 @@ def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypat
         publish(config, state_dir=state_dir)
 
 
-def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapshots, monkeypatch):
+def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapshots, monkeypatch, object_store):
     config, documents, state_dir = snapshots
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
 
-    uploaded = []
+    client, _, uploaded = object_store
+    save = client.put_object
     interrupted = True
 
     def put_object(**request):
         if interrupted and request["Key"] == "canones/history/hourly.json":
             raise ConnectionError("Connection interrupted during hourly upload")
-        uploaded.append(request["Key"])
+        save(**request)
 
-    monkeypatch.setattr("canones_weather.publish.publishing_client", lambda _: SimpleNamespace(put_object=put_object))
+    client.put_object = put_object
+
+    def keys():
+        return [request["Key"] for request in uploaded]
+
     with pytest.raises(ConnectionError):
         publish(config, state_dir=state_dir)
-    assert uploaded == ["canones/history/daily.json"]
+    assert keys() == ["canones/history/daily.json"]
 
     interrupted = False
     config_file = state_dir.parent / "config.json"
@@ -101,7 +107,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     monkeypatch.setenv("STATE_DIRECTORY", str(state_dir))
     monkeypatch.setattr("sys.argv", ["publish", str(config_file)])
     main()
-    assert uploaded == [
+    assert keys() == [
         "canones/history/daily.json",
         "canones/history/hourly.json",
         "canones/history/recent.json",
@@ -109,10 +115,111 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     ]
     uploaded.clear()
     publish(config, state_dir=state_dir)
-    assert uploaded == []
+    assert keys() == []
 
     daily = documents["history/daily.json"]
     daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
     write_json(config["source_root"] / "history/daily.json", daily)
     publish(config, state_dir=state_dir)
-    assert uploaded == ["canones/history/daily.json"]
+    assert keys() == ["canones/history/daily.json"]
+
+
+def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snapshots, object_store, tmp_path):
+    config, documents, state_dir = snapshots
+    _, objects, uploads = object_store
+    daily = documents["history/daily.json"]
+    daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
+    for name, data in documents.items():
+        write_json(config["source_root"] / name, data)
+    publish(config, state_dir=state_dir)
+    old_config = config
+    config = {**config, "source_root": tmp_path / "replacement-public"}
+
+    current = documents["current.json"]
+    start = "2026-11-26T15:00:00Z"
+    current["observed_at"] = current["generation_started_at"] = start
+    for data in documents.values():
+        data["deployment"]["dataset_id"] = "replacement"
+        if "cadence" in data:
+            data["record_started_at"] = start
+    daily["through"] = "2026-11-26T07:00:00Z"
+    daily["rows"] = []
+    for key in ("hourly", "recent"):
+        documents[f"history/{key}.json"]["through"] = start
+    for name, data in documents.items():
+        write_json(config["source_root"] / name, data)
+    write_json(
+        config["source_root"] / "history/detail/2026-11-26.json",
+        {
+            "kind": "live",
+            "schema_version": 1,
+            "station_id": "canones",
+            "date": "2026-11-26",
+            "deployment": current["deployment"],
+            "rows": [{"at": start, "rain_mm": 0}],
+        },
+    )
+    objects["canones/history/detail/2026-08-01.json"] = b"{}"
+    objects["canones/history/detail/keep.json"] = b"{}"
+    replacement_state = tmp_path / "replacement"
+    publish(config, state_dir=replacement_state)
+
+    after = json.loads(objects["canones/history/daily.json"])
+    assert after["record_started_at"] == "2026-11-24T20:00:00Z"
+    assert after["rows"] == [
+        {"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5},
+        {"at": "2026-11-25T07:00:00Z", "rain_mm": None},
+    ]
+    assert json.loads((replacement_state / "recovery-boundary.json").read_text()) == {
+        "dataset_id": "replacement",
+        "previous_at": "2026-11-25T20:25:00Z",
+    }
+    assert "canones/history/detail/2026-11-26.json" in objects
+    assert "canones/history/detail/2026-08-01.json" in objects
+    assert "canones/history/detail/keep.json" in objects
+    uploads.clear()
+    with pytest.raises(ValueError, match="newer than the local feed"):
+        publish(old_config, state_dir=state_dir)
+    assert not uploads
+
+
+def test_publish_cli_logs_rejected_credential_without_response_details(tmp_path, monkeypatch, caplog):
+    config = tmp_path / "config.json"
+    write_json(config, {})
+    monkeypatch.setattr("sys.argv", ["publish", str(config), "--state-dir", str(tmp_path)])
+
+    def rejected(*args, **kwargs):
+        raise ClientError(
+            {"Error": {"Code": "SignatureDoesNotMatch", "Message": "private service response"}}, "PutObject"
+        )
+
+    monkeypatch.setattr("canones_weather.publish.publish", rejected)
+    with pytest.raises(SystemExit) as exit_status:
+        main()
+
+    assert exit_status.value.code == 1
+    assert "R2 rejected PutObject (SignatureDoesNotMatch)" in caplog.text
+    assert "private service response" not in caplog.text
+
+
+def test_detail_expiry_retains_dates_without_a_daily_summary(object_store):
+    client, objects, _ = object_store
+    base = "canones/history/detail/"
+    objects["canones/history/daily.json"] = json.dumps(
+        {
+            "rows": [
+                {"at": "2026-08-02T06:00:00Z", "rain_mm": 1},
+                {"at": "2026-08-04T06:00:00Z", "rain_mm": None, "temperature_c": 10},
+            ],
+        }
+    ).encode()
+    covered = "2026-08-03.json"
+    uncovered = "2026-08-04.json"
+    # A record ending at local midnight belongs to the previous summary day.
+    objects[base + covered] = json.dumps({"rows": [{"at": "2026-08-03T06:00:00Z", "rain_mm": 1}]}).encode()
+    objects[base + uncovered] = json.dumps({"rows": [{"at": "2026-08-04T06:05:00Z", "rain_mm": 0}]}).encode()
+    receipts = {f"history/detail/{covered}": "old", f"history/detail/{uncovered}": "old"}
+
+    assert expire_detail(client, "test-weather", "canones", "2026-09-01", receipts) == 1
+    assert set(receipts) == {f"history/detail/{uncovered}"}
+    assert base + uncovered in objects and base + covered not in objects

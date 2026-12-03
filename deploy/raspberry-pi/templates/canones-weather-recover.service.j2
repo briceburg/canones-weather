@@ -11,6 +11,7 @@ Environment=TZ={{ weather_station.timezone }}
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart={{ weather_install_root }}/.venv/bin/python -m canones_weather.recover {{ weather_state_root }}/weewx.conf
 TimeoutStartSec=180
+StandardOutput=null
 Nice=10
 NoNewPrivileges=true
 PrivateTmp=true

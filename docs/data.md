@@ -1,7 +1,8 @@
 # Public observation data
 
 The version 1 public feed contains one current snapshot and three chart history
-snapshots. Keep the permanent WeeWX archive and off-device backups separately.
+snapshots. The existing bucket also holds dated public observations and daily
+summaries for continuity after a collector replacement.
 
 ## Station identity
 
@@ -101,6 +102,21 @@ and aggregation limitations.
 The five-minute chart shows the measured temperature of each archive record.
 Hourly and daily temperature charts show recorded lows and highs. See
 [chart navigation](../site/README.md#charts) for preset and zoom behavior.
+
+## Retained five-minute observations
+
+Files under `canones/history/detail/YYYY-MM-DD.json` group actual archived
+intervals by UTC end date. They use the same measurement fields as the
+five-minute chart and keep their original interval-end timestamps. An absent
+row represents a missing interval. A recovered row includes `source: "sd"`
+and the original gateway sample time in `logged_at`. The publisher expires
+dates outside the 90-day detail window once daily summaries in R2 cover
+each measurement present in those files.
+
+The browser requests only the active chart cadence. Multi-year charts use the
+daily file. The publisher extends the public history across replacements and
+passes the previous published observation time to SD recovery. Public history
+does not contain the complete SQLite database.
 
 ## Serving and freshness
 

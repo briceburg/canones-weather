@@ -49,7 +49,7 @@ readings from before recording began or while power or reception was lost. Retai
 the permanent WeeWX archive and off-device backups independently.
 
 The [SD recovery timer](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
-can fill absent records within the latest 31 days of pilot history after live
+can fill absent records within the latest 90 days of pilot history after live
 collection resumes. It reads primary monthly files such as `YYYYMMA.csv` and
 requires agreement between the local and epoch timestamps. A sample can fill the
 nearest WeeWX archive boundary within two minutes. If multiple primary samples
