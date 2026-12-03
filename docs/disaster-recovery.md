@@ -2,12 +2,18 @@
 
 ```mermaid
 flowchart TD
-    Gateway["GW3000"] -->|Live readings| Pi["WeeWX on the Pi"]
-    Gateway -->|Logs independently| SD["Gateway SD card"]
-    SD -->|Fill missing intervals| Pi
-    Pi -->|Publish observations and summaries| R2["Public R2<br/>90 days of five-minute detail<br/>Daily summaries kept indefinitely"]
-    R2 -->|Chart feeds| Dashboard["Dashboard"]
-    R2 -.->|Last published time on replacement| Pi
+    Gateway["GW3000"] -->|Live readings| Pi["WeeWX on the Pi<br/>SQLite archive"]
+    Pi -->|Export public fields| Publisher["Pi publisher"]
+    subgraph R2["Public R2 · canones/"]
+        Detail["history/detail/YYYY-MM-DD.json<br/>90 days of five-minute readings"]
+        History["history/recent.json<br/>history/hourly.json<br/>history/daily.json · kept indefinitely"]
+        Current["current.json<br/>Latest observation"]
+    end
+    Publisher -->|Merge by UTC date| Detail
+    Publisher -->|Preserve earlier summaries| History
+    Publisher -->|Write after history| Current
+    History -->|Fetch the selected resolution| Browser["Dashboard"]
+    Current --> Browser
 ```
 
 ## Public history
@@ -41,6 +47,16 @@ detail without expanding browser downloads.
 | LAN or local DNS | WeeWX misses polls if it loses access to the gateway. A powered gateway with sensor reception keeps logging to SD. | Restore connectivity and let the same SD recovery job fill eligible gaps. |
 
 ## Find gaps before downloading SD logs
+
+```mermaid
+flowchart TD
+    Timer["Recovery timer · every 15 minutes"] --> Scan{"Any missing five-minute slots?<br/>Check 90 days of indexed SQLite timestamps"}
+    Prior["On replacement: read R2 current.json<br/>Save recovery-boundary.json"] -.->|Check before the first local record| Scan
+    Scan -->|No| Done["Skip gateway requests"]
+    Scan -->|Yes| Files["Fetch only affected SD months<br/>YYYYMMA.csv and YYYYMMAllsensors_A.csv"]
+    Files --> Match["Match timestamps within two minutes<br/>Pair garage samples by original logging minute"]
+    Match --> Fill["Insert eligible gaps and keep live rows<br/>Next export publishes the recovered dates"]
+```
 
 Use the same automatic **90-day window** as R2 detail retention. Check only
 closed five-minute intervals, with a margin for the collector's latest write.
