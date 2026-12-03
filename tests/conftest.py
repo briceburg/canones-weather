@@ -29,15 +29,10 @@ def object_store(monkeypatch):
         uploaded.append(request)
 
     def paginate(**request):
-        return [
-            {
-                "Contents": [
-                    {"Key": key, "Size": len(body)}
-                    for key, body in objects.items()
-                    if key.startswith(request["Prefix"])
-                ]
-            }
+        contents = [
+            {"Key": key, "Size": len(body)} for key, body in objects.items() if key.startswith(request["Prefix"])
         ]
+        return [{"Contents": contents}]
 
     client = SimpleNamespace(
         get_object=get_object,

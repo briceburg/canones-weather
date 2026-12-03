@@ -97,7 +97,7 @@ in plots. The dashboard displays times in the station's time zone.
 
 Pilot history can include documented GW3000 SD samples for missing intervals.
 These samples retain their source and logged timestamps in the private archive.
-See [outages and recovery](station.md#outages-and-recovery) for their coverage
+See [outage recovery](disaster-recovery.md) for their coverage
 and aggregation limitations.
 The five-minute chart shows the measured temperature of each archive record.
 Hourly and daily temperature charts show recorded lows and highs. See
