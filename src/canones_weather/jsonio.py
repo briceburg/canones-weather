@@ -1,9 +1,21 @@
-"""Write complete JSON snapshots atomically, preserving the previous file on failure."""
+"""Read and write JSON snapshots."""
 
+import gzip
 import json
 import os
 import tempfile
+import zlib
 from pathlib import Path
+
+
+def load_snapshot(body):
+    # Some HTTP endpoints omit Content-Encoding for stored gzip bytes.
+    if body.startswith(b"\x1f\x8b"):
+        try:
+            body = gzip.decompress(body)
+        except (OSError, EOFError, zlib.error) as error:
+            raise ValueError("Invalid gzip snapshot") from error
+    return json.loads(body)
 
 
 def write_json(path, data, *, if_changed=False):

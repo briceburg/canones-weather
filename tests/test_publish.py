@@ -1,3 +1,4 @@
+import gzip
 import json
 
 import pytest
@@ -113,6 +114,10 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
         "canones/history/recent.json",
         "canones/current.json",
     ]
+    for request in uploaded[:-1]:
+        assert request["ContentEncoding"] == "gzip"
+        assert json.loads(gzip.decompress(request["Body"]))["kind"] == "live"
+    assert "ContentEncoding" not in uploaded[-1]
     uploaded.clear()
     publish(config, state_dir=state_dir)
     assert keys() == []
@@ -132,6 +137,8 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
+    key = "canones/history/daily.json"
+    objects[key] = gzip.decompress(objects[key])
     old_config = config
     config = {**config, "source_root": tmp_path / "replacement-public"}
 
@@ -164,7 +171,7 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     replacement_state = tmp_path / "replacement"
     publish(config, state_dir=replacement_state)
 
-    after = json.loads(objects["canones/history/daily.json"])
+    after = json.loads(gzip.decompress(objects[key]))
     assert after["record_started_at"] == "2026-11-24T20:00:00Z"
     assert after["rows"] == [
         {"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5},

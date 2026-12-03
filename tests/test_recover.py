@@ -1,4 +1,5 @@
 import csv
+import gzip
 import io
 import json
 import time
@@ -369,7 +370,7 @@ def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, o
     assert recover.run(ConfigObj(config))["missing"] == 0
 
     publish(publisher, state_dir=state)
-    detail = json.loads(objects["canones/history/detail/2026-11-21.json"])
+    detail = json.loads(gzip.decompress(objects["canones/history/detail/2026-11-21.json"]))
     assert len(detail["rows"]) == 6
     recovered = [row for row in detail["rows"] if row.get("source") == "sd"]
     assert len(recovered) == 2 and all(row["logged_at"] and row["rain_mm"] is None for row in recovered)

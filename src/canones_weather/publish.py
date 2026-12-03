@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import gzip
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from canones_weather.jsonio import write_json
+from canones_weather.jsonio import load_snapshot, write_json
 from canones_weather.station import HISTORY_FILES, HISTORY_RETENTION_DAYS, instant, load_station, validate_live_feed
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ def read_object(client, bucket, key):
             raise
         return None, {"IfNoneMatch": "*"}
     with response["Body"] as body:
-        return json.load(body), {"IfMatch": response["ETag"]}
+        return load_snapshot(body.read()), {"IfMatch": response["ETag"]}
 
 
 def compatible_history(previous, incoming):
@@ -243,10 +244,14 @@ def publish(config, *, state_dir):
 
         def put(name, data, condition):
             nonlocal uploaded
+            body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+            if name.startswith("history/"):
+                body = gzip.compress(body, compresslevel=6, mtime=0)
+                condition = {**condition, "ContentEncoding": "gzip"}
             client.put_object(
                 Bucket=bucket,
                 Key=f"{prefix}/{name}",
-                Body=json.dumps(data, separators=(",", ":"), allow_nan=False).encode(),
+                Body=body,
                 ContentType="application/json",
                 CacheControl="public, max-age=60",
                 Metadata={"deployment-phase": deployment["phase"], "dataset-id": deployment["dataset_id"]},

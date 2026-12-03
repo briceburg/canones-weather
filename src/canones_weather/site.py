@@ -8,6 +8,7 @@ from html import escape
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from canones_weather.jsonio import load_snapshot
 from canones_weather.reference import HOURLY_METRICS, STATIONS, USCRN_STATIONS
 from canones_weather.station import HISTORY_FILES, load_station, validate_live_feed
 
@@ -121,10 +122,15 @@ def check_pages_history(repo_root):
     try:
         for path in ("current.json", *HISTORY_FILES.values()):
             request = Request(
-                urljoin(feed, path), headers={"User-Agent": "Canones Weather Pages", "Cache-Control": "no-cache"}
+                urljoin(feed, path),
+                headers={
+                    "User-Agent": "Canones Weather Pages",
+                    "Cache-Control": "no-cache",
+                    "Accept-Encoding": "gzip",
+                },
             )
             with urlopen(request, timeout=10) as response:
-                documents[path] = json.load(response)
+                documents[path] = load_snapshot(response.read())
         # Public reads may span multiple uploads of the same live dataset.
         validate_live_feed(documents, check_watermarks=False)
     except (OSError, ValueError, TypeError, KeyError) as error:

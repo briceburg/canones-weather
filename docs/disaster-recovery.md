@@ -36,6 +36,10 @@ The browser keeps its current feeds: five-minute observations for the latest
 multi-year charts. The 90-day files provide public recovery and diagnostic
 detail without expanding browser downloads.
 
+The publisher stores history and detail as gzip-encoded JSON and reads both
+plain and gzip objects. To disable compression during a rollback, keep gzip
+read support in the publisher and Pages validator.
+
 ## What happens during an outage
 
 | Outage | While it's down | When it returns |
