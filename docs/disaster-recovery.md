@@ -2,18 +2,17 @@
 
 ```mermaid
 flowchart TD
-    Gateway["GW3000"] -->|Live readings| Pi["WeeWX on the Pi<br/>SQLite archive"]
-    Pi -->|Export public fields| Publisher["Pi publisher"]
+    WS90["WS90 · outdoor"] --> Gateway["GW3000"]
+    Garage["WN31 · garage channel 1"] --> Gateway
+    Gateway -->|WeeWX polls every 20 seconds| Pi["Pi · five-minute SQLite archive"]
     subgraph R2["Public R2 · canones/"]
-        Detail["history/detail/YYYY-MM-DD.json<br/>90 days of five-minute readings"]
-        History["history/recent.json<br/>history/hourly.json<br/>history/daily.json · kept indefinitely"]
-        Current["current.json<br/>Latest observation"]
+        History["1. Write history<br/>history/detail/YYYY-MM-DD.json · 90-day detail<br/>history/recent.json · history/hourly.json<br/>history/daily.json · kept indefinitely"]
+        Current["2. Write current.json<br/>Latest observation"]
     end
-    Publisher -->|Merge by UTC date| Detail
-    Publisher -->|Preserve earlier summaries| History
-    Publisher -->|Write after history| Current
-    History -->|Fetch the selected resolution| Browser["Dashboard"]
-    Current --> Browser
+    Pi -->|Publisher merges public history| History
+    History -->|After history writes succeed| Current
+    History -->|Selected chart feed| Browser["Dashboard"]
+    Current -->|Current conditions| Browser
 ```
 
 ## Public history
@@ -50,12 +49,13 @@ detail without expanding browser downloads.
 
 ```mermaid
 flowchart TD
-    Timer["Recovery timer · every 15 minutes"] --> Scan{"Any missing five-minute slots?<br/>Check 90 days of indexed SQLite timestamps"}
-    Prior["On replacement: read R2 current.json<br/>Save recovery-boundary.json"] -.->|Check before the first local record| Scan
+    Timer["Recovery timer · every 15 minutes"] --> Scan{"Missing closed five-minute slots?<br/>Check 90 days of indexed SQLite timestamps"}
+    Prior["Replacement Pi reads R2 current.json<br/>Publisher saves recovery-boundary.json"] -.->|Start after the last public reading| Scan
     Scan -->|No| Done["Skip gateway requests"]
-    Scan -->|Yes| Files["Fetch only affected SD months<br/>YYYYMMA.csv and YYYYMMAllsensors_A.csv"]
-    Files --> Match["Match timestamps within two minutes<br/>Pair garage samples by original logging minute"]
-    Match --> Fill["Insert eligible gaps and keep live rows<br/>Next export publishes the recovered dates"]
+    Scan -->|Yes| Fetch["Pi downloads only the affected months"]
+    SD["GW3000 logs to SD every five minutes<br/>YYYYMMA.csv and YYYYMMAllsensors_A.csv"] -->|Monthly CSVs| Fetch
+    Fetch --> Match["Match sample times within two minutes<br/>Pair garage readings by original logging minute"]
+    Match --> Fill["Insert gaps into SQLite and preserve live rows<br/>Next export and publish carry the recovered dates"]
 ```
 
 Use the same automatic **90-day window** as R2 detail retention. Check only
@@ -63,16 +63,15 @@ closed five-minute intervals, with a margin for the collector's latest write.
 Read timestamps through the SQLite archive index and compare them with the
 expected UTC interval ends. A 90-day scan is bounded to 25,920 slots. For the
 replacement gap, use the last durable R2 interval as the lower bound and the
-first new local interval as the upper bound, both exclusive. Keep already
-published intervals in the coverage check. A failed R2 read does not establish
+first new local interval as the upper bound, both exclusive. This leaves the
+previously published interval in place. A failed R2 read does not establish
 a boundary.
 
 If there are no missing intervals, skip gateway requests. Otherwise request
 only the local-month CSVs that can match a gap, including the adjacent month
 when a sample can align across midnight. Process and limit downloads by month.
 Validate files against previously downloaded copies and retry failed months
-independently. Log gaps found, rows recovered,
-and failed files so a run with zero candidates can be distinguished from a
+independently. Log gaps found, rows recovered, and failed files so a run with zero candidates can be distinguished from a
 complete archive.
 
 Live records take precedence, including records with individual fields missing.
