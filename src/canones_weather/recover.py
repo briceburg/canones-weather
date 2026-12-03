@@ -437,7 +437,7 @@ def replay(archive, sd_directory, *, mask=None, rain_window=None):
             "SELECT (SELECT MIN(dateTime) FROM archive), (SELECT MAX(dateTime) FROM archive)"
         ).fetchone()
         if last is None:
-            raise ValueError("Replay requires a nonempty archive backup")
+            raise ValueError("Replay requires a nonempty SQLite archive")
         # Use the saved archive boundary so a replay does not depend on when it is run.
         missing = missing_intervals(connection.execute, first, last, last + INTERVAL, mask=mask)
         rain = rain_audit(read_file, connection, zone, rain_window) if rain_window else None

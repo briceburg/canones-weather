@@ -111,7 +111,8 @@ five-minute chart and keep their original interval-end timestamps. An absent
 row represents a missing interval. A recovered row includes `source: "sd"`
 and the original gateway sample time in `logged_at`. The publisher expires
 dates outside the 90-day detail window once daily summaries in R2 cover
-each measurement present in those files.
+each measurement present in those files. A retired date returns
+`{"expired":true}`.
 
 The browser requests only the active chart cadence. Multi-year charts use the
 daily file. The publisher extends the public history across replacements and
@@ -138,10 +139,8 @@ observation retains its original timestamp.
 
 ## Dataset boundaries
 
-Keep pilot and commissioned archives separate. Assign a new dataset ID to the
-commissioned archive and publish its four snapshots at the existing URLs.
-The browser uses history matching the current observation's dataset ID. Retain
-the pilot archive and a consistent backup with the original provenance.
+Keep pilot and verified datasets separate. The browser uses history matching
+the current observation’s dataset ID.
 
 ## Seasonal comparisons
 

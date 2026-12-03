@@ -20,6 +20,7 @@ from canones_weather.jsonio import load_snapshot, write_json
 from canones_weather.station import HISTORY_FILES, HISTORY_RETENTION_DAYS, instant, load_station, validate_live_feed
 
 log = logging.getLogger(__name__)
+EXPIRED_DETAIL = b'{"expired":true}'
 
 
 def publishing_client(config):
@@ -111,6 +112,8 @@ def merge_history(previous, incoming, first):
 
 
 def merge_detail(previous, incoming):
+    if previous == {"expired": True}:
+        return previous
     compatible_history(previous, incoming)
     if previous is None:
         return incoming
@@ -126,13 +129,16 @@ def merge_detail(previous, incoming):
 
 
 def expire_detail(client, bucket, prefix, cutoff, receipts):
-    """Retire dated detail only once its local-day chart summaries are durable."""
+    """Retire covered detail with a conditional write, keeping the key sealed."""
     base = f"{prefix}/history/detail/"
     zone = ZoneInfo(load_station()["timezone"])
     covered = None
     expired = retained = 0
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=base):
         for item in page.get("Contents", ()):
+            # Valid detail envelopes are larger than the retired marker.
+            if item["Size"] == len(EXPIRED_DETAIL):
+                continue
             key = item["Key"]
             name = key.removeprefix(base)
             try:
@@ -147,20 +153,30 @@ def expire_detail(client, bucket, prefix, cutoff, receipts):
                     instant(row["at"]).astimezone(zone).date(): measurement_fields(row)
                     for row in (daily or {}).get("rows", [])
                 }
-            detail, _ = read_object(client, bucket, key)
+            detail, condition = read_object(client, bucket, key)
             rows = (detail or {}).get("rows")
             if rows and all(
                 measurement_fields(row)
                 <= covered.get((instant(row["at"]).astimezone(zone) - timedelta(microseconds=1)).date(), set())
                 for row in rows
             ):
-                client.delete_object(Bucket=bucket, Key=key)
+                # R2 offers atomic If-Match on PUT. A marker also prevents a
+                # stale publisher from recreating this date after retirement.
+                try:
+                    client.put_object(
+                        Bucket=bucket, Key=key, Body=EXPIRED_DETAIL, ContentType="application/json", **condition
+                    )
+                except ClientError as error:
+                    if error.response["Error"]["Code"] != "PreconditionFailed":
+                        raise
+                    retained += 1
+                    continue
                 receipts.pop(f"history/detail/{name}", None)
                 expired += 1
             else:
                 retained += 1
     if retained:
-        log.info("Retained %d detail files outside the window pending daily summary coverage", retained)
+        log.info("Retained %d detail files outside the window for the next retention check", retained)
     return expired
 
 
