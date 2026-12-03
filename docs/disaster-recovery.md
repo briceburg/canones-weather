@@ -75,8 +75,8 @@ If there are no missing intervals, skip gateway requests. Otherwise request
 only the local-month CSVs that can match a gap, including the adjacent month
 when a sample can align across midnight. Process and limit downloads by month.
 Validate files against previously downloaded copies and retry failed months
-independently. Log gaps found, rows recovered, and failed files so a run with zero candidates can be distinguished from a
-complete archive.
+independently. Require agreement between local and epoch timestamps. The
+recovery timer handles catch-up, and WeeWX’s startup catch-up is disabled.
 
 Live records take precedence, including records with individual fields missing.
 Keep original SD timestamps and provenance. Leave ambiguous intervals empty.

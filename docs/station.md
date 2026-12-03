@@ -67,45 +67,17 @@ Wunderground and CWOP submissions require verified outdoor observations,
 supported derived values, and valid station metadata. Keep upload services
 disabled until mapping is verified; exclude indoor and garage temperatures.
 
-## Outages and recovery
+## Gateway SD logging
 
-The GW3000 SD card and WeeWX archive are both configured for five-minute logging.
-WeeWX polls live data every 20 seconds. The gateway can start its five-minute
-cycle on a different minute from the WeeWX archive. The card records independently
-of the Pi while the gateway has power and receives sensor data. It cannot recover
-readings from before recording began or while power or reception was lost. See
-[disaster recovery](disaster-recovery.md) for R2 retention and outage behavior.
+Configure the GW3000 to log every five minutes. The Pi needs gateway HTTP on
+port 80 for the file list and TCP port 81 for downloads. See the
+[GW3000 SD-card manual](https://oss.ecowitt.net/uploads/20260320/GW3000Manual.pdf#page=72)
+and the [disaster recovery runbook](disaster-recovery.md).
 
-The [SD recovery timer](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
-can fill absent records within the latest 90 days of pilot history after live
-collection resumes. It reads primary monthly files such as `YYYYMMA.csv` and
-requires agreement between the local and epoch timestamps. A sample can fill the
-nearest WeeWX archive boundary within two minutes. If multiple primary samples
-qualify for the same interval, recovery leaves the gap. Existing archive rows
-take precedence. WeeWX's built-in startup catch-up remains disabled.
-
-The gateway also writes monthly auxiliary files such as
-`YYYYMMAllsensors_A.csv`. These contain the WN31 garage readings in
-`CH1 Temperature` and `CH1 Humidity` when channel 1 is reporting. Recovery
-includes these fields when a unique auxiliary sample and the primary sample
-share the same original logging minute. It preserves the auxiliary filename and timestamp in
-`canones_recovery_garage`.
-
-SD samples use the units in the CSV header. Solar radiation already in W/m²
-bypasses the live lux correction. Rain stays missing because counter differences
-can overlap rainfall already recorded across an outage. Recovered samples
-contribute to the usual summaries and may differ from the live polling
-aggregates. The private archive records their origin in `canones_recovery`.
-
-SD recovery needs gateway HTTP on port 80 for the file list and TCP port 81 for
-downloads. The Pi can use its LAN connection for both. See the
-[GW3000 SD-card manual](https://oss.ecowitt.net/uploads/20260320/GW3000Manual.pdf#page=72).
-
-During internet outages, collection should continue while the Pi, gateway, LAN,
-and sensor reception remain available. Compare archive and export observation
-timestamps with collector and publisher logs to distinguish collection gaps from
-delayed uploads. See the [disaster recovery runbook](disaster-recovery.md) for
-outage scenarios and replacement Pi recovery.
+The gateway records Garage in `CH1 Temperature` and `CH1 Humidity` in its
+auxiliary CSV. Recovery keeps the matched sample's filename and timestamp in
+`canones_recovery_garage`. Primary records use `canones_recovery`. SD solar
+values already in W/m² bypass the live lux correction.
 
 ## Commissioning
 

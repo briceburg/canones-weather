@@ -86,7 +86,7 @@ The manual preview includes a JSON summary even when there are no candidates.
 for months with archive gaps. A key of `1` counts samples one minute past the
 five-minute boundary. These counts describe the downloaded logs. The next
 successful collector export includes recovered observations.
-See [outages and recovery](../../docs/station.md#outages-and-recovery) for
+See [outage recovery](../../docs/disaster-recovery.md) for
 coverage, provenance, and measurement limitations.
 
 ## Replay a saved SD capture
@@ -186,15 +186,12 @@ and passed to an isolated service. `canones-weather-publish.timer` checks for
 changed exports every five minutes and uploads changed history before current
 JSON. It rejects samples, mismatched datasets, and unverified production data.
 The service keeps successful upload receipts in its private
-`/var/lib/canones-weather-publisher/` state directory. Clearing the receipts
-forces all four snapshots to be uploaded on the next run.
+`/var/lib/canones-weather-publisher/` state directory. Clearing the receipts makes the next run recheck R2 objects.
 The broad Cloudflare infrastructure token belongs only on the deployment host.
 
 Check `current.json`'s `observed_at`, each history file's `through`, the latest
 archive record, and collector logs to assess freshness. Use the
 [data contract](../../docs/data.md#chart-history) to interpret each watermark.
-See [outages and SD recovery](../../docs/station.md#outages-and-recovery)
-before importing gateway files or enabling catch-up.
 
 Inspect publishing with `systemctl status canones-weather-publish.timer` and
 `journalctl -u canones-weather-publish.service` on the Pi. Stop public updates with
