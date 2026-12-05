@@ -10,31 +10,38 @@ permissions:
   contents: read
 
 jobs:
-  hourly-retrieval:
+  hourly:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '29 */3 * * *'
     outputs:
-      stale: ${{ steps.retrieval.outcome == 'failure' }}
+      refresh: ${{ steps.check.outputs.refresh }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: retrieval
-        continue-on-error: true
-        run: python3 bin/check-references --hourly --retrieval-only
+      - id: check
+        run: |
+          status=0
+          python3 bin/check-references --hourly || status=$?
+          # Exit 3 means stale retrieval or an unavailable feed, which can warrant a refresh.
+          if [[ $status == 3 && $GITHUB_REF == refs/heads/main ]]; then
+            echo 'refresh=true' >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
   refresh-hourly:
-    needs: hourly-retrieval
-    if: github.ref == 'refs/heads/main' && needs.hourly-retrieval.outputs.stale == 'true'
+    needs: hourly
+    if: needs.hourly.outputs.refresh == 'true'
     uses: ./.github/workflows/reference-data.yml
     with:
       hourly: true
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-  hourly:
-    needs: [hourly-retrieval, refresh-hourly]
-    if: ${{ !cancelled() && needs.hourly-retrieval.result == 'success' }}
+  hourly-recheck:
+    needs: refresh-hourly
+    if: ${{ !cancelled() && (needs.refresh-hourly.result == 'success' || needs.refresh-hourly.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
