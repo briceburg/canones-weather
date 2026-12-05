@@ -134,6 +134,30 @@ def download(url, *, api_key=None):
         return response.read().decode(response.headers.get_content_charset() or "utf-8-sig")
 
 
+def download_reference(url, *, api_key=None):
+    for delay in (5, 15, 30, None):
+        try:
+            return download(url, api_key=api_key) if api_key else download(url)
+        except HTTPError as error:
+            if error.code not in (429, 502, 503, 504) or delay is None:
+                raise
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            if retry_after:
+                if retry_after.isdecimal():
+                    delay = int(retry_after)
+                else:
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                    except (TypeError, ValueError):
+                        raise error from None
+                if delay > 60:
+                    raise
+            sleep(max(1, delay))
+
+
 def noaa_rows(text, start, end, station_id="USC00290041", *, include_wind=False):
     fields = FIELDS | {"AWND": "wind_speed_m_s"} if include_wind else FIELDS
     rows = {}
@@ -169,7 +193,7 @@ def acis_rows(station_id, start, end, *, excluded_months=()):
         "meta": "sids,name,ll,elev",
     }
     url = ACIS_URL + "?" + urlencode({"params": json.dumps(params)})
-    data = json.loads(download(url))
+    data = json.loads(download_reference(url))
     if f"{station_id} 6" not in data.get("meta", {}).get("sids", []):
         raise ValueError("ACIS returned a different station")
     previous = start - timedelta(days=1)
@@ -282,7 +306,7 @@ def fetch_hourly_reference(key, *, now=None):
     for year in range(start.year, (end - HOUR).year + 1):
         url = f"{USCRN_HOURLY_URL}{year}/CRNH0203-{year}-{name}.txt"
         try:
-            text = download(url)
+            text = download_reference(url)
         except HTTPError as error:
             if error.code != 404 or end.date() != date(year, 1, 1):
                 raise
@@ -358,30 +382,6 @@ def aemet_rows(records, station_id, start, end):
     return rows
 
 
-def aemet_download(url, *, api_key=None):
-    for delay in (5, 15, None):
-        try:
-            return download(url, api_key=api_key) if api_key else download(url)
-        except HTTPError as error:
-            if error.code != 429 or delay is None:
-                raise
-            retry_after = error.headers.get("Retry-After") if error.headers else None
-            if retry_after:
-                if retry_after.isdecimal():
-                    delay = int(retry_after)
-                else:
-                    try:
-                        retry_at = parsedate_to_datetime(retry_after)
-                        if retry_at.tzinfo is None:
-                            retry_at = retry_at.replace(tzinfo=timezone.utc)
-                        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
-                    except (TypeError, ValueError):
-                        raise error from None
-                if delay > 60:
-                    raise
-            sleep(max(1, delay))
-
-
 def aemet_history(previous, station_id):
     source = previous["source"]
     if (previous.get("schema_version"), previous.get("kind"), source.get("id"), source.get("station_id")) != (
@@ -421,7 +421,7 @@ def aemet_reference(station_id, start, end):
         stop = min(end, start + timedelta(days=179))
         url = f"{AEMET_DAILY_URL}/fechaini/{start}T00:00:00UTC/fechafin/{stop}T23:59:59UTC/estacion/{station_id}"
         try:
-            reply = json.loads(aemet_download(url, api_key=key))
+            reply = json.loads(download_reference(url, api_key=key))
         except HTTPError as error:
             if error.code != 404:
                 raise
@@ -434,7 +434,7 @@ def aemet_reference(station_id, start, end):
         address = urlsplit(data_url)
         if (address.scheme, address.netloc) != ("https", "opendata.aemet.es"):
             raise ValueError("Unexpected AEMET download origin")
-        window = aemet_rows(json.loads(aemet_download(data_url)), station_id, start, stop)
+        window = aemet_rows(json.loads(download_reference(data_url)), station_id, start, stop)
         if not window:
             raise ValueError(f"Empty AEMET date window starting {start}")
         rows.update(window)
@@ -483,7 +483,7 @@ def document(source, rows, start, end):
 
 def ghcn_reference(key, station, start, end):
     url = f"https://www.ncei.noaa.gov/pub/data/ghcn/daily/all/{station['station_id']}.dly"
-    text = download(url)
+    text = download_reference(url)
     rows = noaa_rows(
         text, start, end, station["station_id"], include_wind="wind" in station.get("additional_metrics", ())
     )
@@ -525,7 +525,7 @@ def fetch_reference(key, args):
         for year in range(max(start.year, first_year), end.year + 1):
             url = f"{USCRN_URL}{year}/CRND0103-{year}-{name}.txt"
             try:
-                text = download(url)
+                text = download_reference(url)
             except HTTPError as error:
                 if error.code != 404 or year != today.year or end != date(year, 1, 1):
                     raise
