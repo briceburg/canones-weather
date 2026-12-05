@@ -12,6 +12,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from canones_weather.reference import STATIONS, USCRN_STATIONS, download  # noqa: E402
 
+REFRESH_NEEDED = 3
+
 
 def daily_coverage_limit(key):
     if key == "abiquiu":
@@ -19,7 +21,7 @@ def daily_coverage_limit(key):
     return {"RCC-ACIS": 7, "USCRN": 7, "AEMET": 10}.get(STATIONS[key].get("provider"), 21)
 
 
-def check(data, key, now, hourly, *, retrieval_only=False):
+def check(data, key, now, hourly):
     if data.get("schema_version") != 1 or data.get("kind") != "reference" or data["source"]["id"] != key:
         raise ValueError("Unexpected reference identity")
     retrieved = datetime.fromisoformat(data["retrieved_at"])
@@ -34,34 +36,38 @@ def check(data, key, now, hourly, *, retrieval_only=False):
         coverage_limit = timedelta(days=daily_coverage_limit(key))
         future_tolerance = timedelta()
     problems = []
-    if not -timedelta(minutes=5) <= retrieved_age <= timedelta(hours=4 if hourly else 48):
+    retrieval_stale = not -timedelta(minutes=5) <= retrieved_age <= timedelta(hours=4 if hourly else 48)
+    if retrieval_stale:
         problems.append(f"retrieval timestamp age {retrieved_age}")
-    if not retrieval_only and not -future_tolerance <= coverage_age <= coverage_limit:
+    if not -future_tolerance <= coverage_age <= coverage_limit:
         problems.append(f"observation coverage age {coverage_age}")
-    return f"downloaded {retrieved.isoformat()}, observations through {cutoff}", problems
+    return f"downloaded {retrieved.isoformat()}, observations through {cutoff}", problems, retrieval_stale
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hourly", action="store_true", help="Check hourly feeds instead of daily feeds")
-    parser.add_argument("--retrieval-only", action="store_true", help="Check download freshness for refresh recovery")
     args = parser.parse_args()
     config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
     base = config["reference_feed"]
     now = datetime.now(timezone.utc)
     failed = False
+    refresh_needed = False
     for key in USCRN_STATIONS if args.hourly else STATIONS:
         path = f"hourly/{key}" if args.hourly else key
         try:
             data = json.loads(download(f"{base.rstrip('/')}/{path}.json"))
-            summary, problems = check(data, key, now, args.hourly, retrieval_only=args.retrieval_only)
+            summary, problems, retrieval_stale = check(data, key, now, args.hourly)
+            refresh_needed |= retrieval_stale
             print(f"{path}: {summary}", flush=True)
             if problems:
                 failed = True
                 print(f"{path}: {', '.join(problems)}", file=sys.stderr)
         except (OSError, KeyError, TypeError, ValueError) as error:
-            failed = True
+            failed = refresh_needed = True
             print(f"{path}: {error}", file=sys.stderr)
+    if args.hourly and refresh_needed:
+        return REFRESH_NEEDED
     return int(failed)
 
 

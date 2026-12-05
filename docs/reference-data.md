@@ -212,10 +212,10 @@ retry transient HTTP failures and rate limits, honoring `Retry-After` up to
 history. Keep source downloads out of Git.
 
 [Public feed freshness checks](../.github/workflows/reference-freshness.yml)
-run on their own schedule. Every three hours the hourly check can trigger a
-backup refresh if the last downloads are over four hours old or the public
-feeds are unavailable. It then checks retrieval and the six-hour limit for the
-latest usable observation. The daily check runs once per day and allows 48 hours since
+run on their own schedule. The hourly check allows four hours since retrieval
+and six hours since the latest usable observation. If a download is stale or a
+feed is unavailable, the workflow attempts a backup refresh and checks again.
+The daily check runs once per day and allows 48 hours since
 retrieval. Daily coverage limits range from seven to 45 days depending on the
 provider and station. `bin/check-references` and `bin/check-references --hourly`
 can also run on an independent scheduler without publishing credentials.
