@@ -896,7 +896,14 @@ function renderChart() {
         axisLabel: { color: "#a1b0ab" },
       },
       dataZoom: [
-        { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: false, moveOnMouseWheel: false, ...zoom },
+        {
+          type: "inside",
+          zoomOnMouseWheel: "ctrl",
+          moveOnMouseMove: false,
+          moveOnMouseWheel: false,
+          preventDefaultMouseMove: false,
+          ...zoom,
+        },
         {
           type: "slider",
           ...zoom,
@@ -1082,10 +1089,18 @@ async function activateChart() {
         document.head.append(script);
       });
     }
-    chart = window.echarts.init($("chart"), null, {renderer: "svg"});
+    const plot = $("chart");
+    chart = window.echarts.init(plot, null, {renderer: "svg"});
     // Replacing the toolbox leaves its brush listening, so one drag can zoom several times.
     chart.setOption({toolbox: {itemSize: 0, itemGap: 0, showTitle: false, feature: {dataZoom: {yAxisIndex: "none"}}}});
-    chart.dispatchAction({type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: true});
+    // Keep drag-to-select for a mouse and let touch use the native axis tooltip.
+    let selectingRange = false;
+    plot.addEventListener("pointerdown", ({pointerType}) => {
+      const selectRange = pointerType === "mouse";
+      if (selectRange === selectingRange) return;
+      selectingRange = selectRange;
+      chart.dispatchAction({type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: selectRange});
+    }, {capture: true});
     chart.on("datazoom", rememberViewport);
     new ResizeObserver(() => chart.resize()).observe($("chart"));
     chartObserver.disconnect();
