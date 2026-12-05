@@ -1,6 +1,8 @@
 import json
+import runpy
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
@@ -8,6 +10,40 @@ import pytest
 
 from canones_weather import reference
 from canones_weather.reference import document, noaa_rows
+
+
+@pytest.mark.parametrize(
+    ("retrieval_hours", "status", "message"),
+    [(1, 0, "::warning::hourly/bodega: observations through"), (5, 3, "hourly/bodega: retrieval timestamp age")],
+)
+def test_hourly_freshness_distinguishes_upstream_lag_from_stale_retrieval(
+    monkeypatch, capsys, retrieval_hours, status, message
+):
+    now = datetime.now(timezone.utc)
+
+    def download(url):
+        key = url.rsplit("/", 1)[-1].removesuffix(".json")
+        age = retrieval_hours if key == "bodega" else 1
+        lag = 29 if key == "bodega" else 2
+        return json.dumps(
+            {
+                "schema_version": 1,
+                "kind": "reference",
+                "source": {"id": key},
+                "retrieved_at": (now - timedelta(hours=age)).isoformat(),
+                "available_through": (now - timedelta(hours=lag)).isoformat(),
+            }
+        )
+
+    script = Path(__file__).resolve().parents[1] / "bin/check-references"
+    monkeypatch.setattr(reference, "download", download)
+    monkeypatch.setattr(sys, "argv", [str(script), "--hourly"])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name="__main__")
+    assert result.value.code == status
+    assert message in capsys.readouterr().err
 
 
 def test_noaa_excludes_failed_quality_and_presumed_zero_but_retains_trace():
