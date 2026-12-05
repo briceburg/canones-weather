@@ -212,13 +212,15 @@ retry transient HTTP failures and rate limits, honoring `Retry-After` up to
 history. Keep source downloads out of Git.
 
 [Public feed freshness checks](../.github/workflows/reference-freshness.yml)
-run on their own schedule. The hourly check allows four hours since retrieval
-and six hours since the latest usable observation. If a download is stale or a
-feed is unavailable, the workflow attempts a backup refresh and checks again.
-The daily check runs once per day and allows 48 hours since
-retrieval. Daily coverage limits range from seven to 45 days depending on the
-provider and station. `bin/check-references` and `bin/check-references --hourly`
-can also run on an independent scheduler without publishing credentials.
+allow four hours since retrieval for hourly feeds and 48 hours for daily feeds.
+If an hourly download is stale or the feed is unavailable or invalid, the
+workflow attempts a backup refresh and checks again. Recent downloads with
+older observations raise a warning after six hours for hourly feeds. Daily
+warnings use 7 days for RCC-ACIS and USCRN, 10 days for AEMET, and 21 days by
+default. Abiquiú Dam uses a 45-day station override. Use a station override
+when its normal reporting cadence differs from the provider's.
+`bin/check-references` and `bin/check-references --hourly` can also run on an
+independent scheduler without publishing credentials.
 
 GitHub can disable public-repository schedules after 60 days without repository
 activity. Watch workflow results and configure GitHub failure notifications;

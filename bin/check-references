@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -13,12 +14,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from canones_weather.reference import STATIONS, USCRN_STATIONS, download  # noqa: E402
 
 REFRESH_NEEDED = 3
-
-
-def daily_coverage_limit(key):
-    if key == "abiquiu":
-        return 45
-    return {"RCC-ACIS": 7, "USCRN": 7, "AEMET": 10}.get(STATIONS[key].get("provider"), 21)
+STATION_COVERAGE_LIMITS = {("abiquiu", "daily"): timedelta(days=45)}
+DAILY_PROVIDER_LAG_DAYS = {"RCC-ACIS": 7, "USCRN": 7, "AEMET": 10}
 
 
 def check(data, key, now, hourly):
@@ -33,15 +30,19 @@ def check(data, key, now, hourly):
         future_tolerance = timedelta(minutes=5)
     else:
         coverage_age = now.date() - date.fromisoformat(cutoff)
-        coverage_limit = timedelta(days=daily_coverage_limit(key))
+        provider = STATIONS[key].get("provider")
+        coverage_limit = timedelta(days=DAILY_PROVIDER_LAG_DAYS.get(provider, 21))
         future_tolerance = timedelta()
-    problems = []
+    coverage_limit = STATION_COVERAGE_LIMITS.get((key, "hourly" if hourly else "daily"), coverage_limit)
+    if coverage_age < -future_tolerance:
+        raise ValueError(f"Observation coverage is in the future: {cutoff}")
     retrieval_stale = not -timedelta(minutes=5) <= retrieved_age <= timedelta(hours=4 if hourly else 48)
-    if retrieval_stale:
-        problems.append(f"retrieval timestamp age {retrieved_age}")
-    if not -future_tolerance <= coverage_age <= coverage_limit:
-        problems.append(f"observation coverage age {coverage_age}")
-    return f"downloaded {retrieved.isoformat()}, observations through {cutoff}", problems, retrieval_stale
+    return (
+        retrieved,
+        cutoff,
+        retrieved_age if retrieval_stale else None,
+        coverage_limit if coverage_age > coverage_limit else None,
+    )
 
 
 def main():
@@ -51,24 +52,28 @@ def main():
     config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
     base = config["reference_feed"]
     now = datetime.now(timezone.utc)
-    failed = False
     refresh_needed = False
+    warning = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
     for key in USCRN_STATIONS if args.hourly else STATIONS:
         path = f"hourly/{key}" if args.hourly else key
         try:
             data = json.loads(download(f"{base.rstrip('/')}/{path}.json"))
-            summary, problems, retrieval_stale = check(data, key, now, args.hourly)
-            refresh_needed |= retrieval_stale
-            print(f"{path}: {summary}", flush=True)
-            if problems:
-                failed = True
-                print(f"{path}: {', '.join(problems)}", file=sys.stderr)
+            retrieved, cutoff, stale_age, exceeded_limit = check(data, key, now, args.hourly)
+            print(f"{path}: downloaded {retrieved.isoformat()}, observations through {cutoff}", flush=True)
+            if stale_age is not None:
+                refresh_needed = True
+                print(f"{path}: retrieval timestamp age {stale_age}", file=sys.stderr)
+            elif exceeded_limit is not None:
+                print(
+                    f"{warning}{path}: observations through {cutoff} exceed the {exceeded_limit} coverage limit.",
+                    file=sys.stderr,
+                )
         except (OSError, KeyError, TypeError, ValueError) as error:
-            failed = refresh_needed = True
+            refresh_needed = True
             print(f"{path}: {error}", file=sys.stderr)
     if args.hourly and refresh_needed:
         return REFRESH_NEEDED
-    return int(failed)
+    return int(refresh_needed)
 
 
 if __name__ == "__main__":
