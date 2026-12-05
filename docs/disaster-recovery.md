@@ -31,11 +31,6 @@ for SD recovery. Publishing must preserve the existing history and retry when
 R2 is unavailable. Use conditional writes when merging or retiring dated detail. The
 [data contract](data.md#retained-five-minute-observations) describes retention.
 
-The browser keeps its current feeds: five-minute observations for the latest
-24 hours, hourly summaries for short comparisons, and daily summaries for
-multi-year charts. The 90-day files provide public recovery and diagnostic
-detail without expanding browser downloads.
-
 The publisher stores history and detail as gzip-encoded JSON and reads both
 plain and gzip objects. To disable compression during a rollback, keep gzip
 read support in the publisher and Pages validator.

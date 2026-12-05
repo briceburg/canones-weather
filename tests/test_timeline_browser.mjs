@@ -76,6 +76,15 @@ test("repeated preset, slider pan, and plot drag select the dates under the poin
   };
   for (const cadence of cadences)
     fixture[`/feed/history/${cadence}.json`] = {...sample[cadence], kind: "live", deployment};
+  for (const row of sample.recent.rows) {
+    const at = new Date(Date.parse(row.at) - DAY).toISOString();
+    const date = at.slice(0, 10);
+    const file = fixture[`/feed/history/detail/${date}.json`] ??= {
+      schema_version: 1, kind: "live", station_id: current.station.id, date,
+      deployment: {...deployment, dataset_id: "previous-collector"}, rows: [],
+    };
+    file.rows.push({...row, at});
+  }
   for (const [key, offset] of [["bodega", -DAY], ["valles-caldera", 0]]) {
     const through = new Date(anchor + offset).toISOString();
     fixture[`/references/hourly/${key}.json`] = {
@@ -249,9 +258,10 @@ test("repeated preset, slider pan, and plot drag select the dates under the poin
     assert.match(labels[1], /Five minutes ending Sat, Aug 15/);
     const olderDay = [anchor - 2 * DAY, anchor - DAY];
     await setDates(olderDay);
-    const widened = await waitFor(view, (v) => v?.resolution === "Hourly summaries" && v.bounds[0] === olderDay[0]);
-    assert.deepEqual(widened.bounds, olderDay);
-    assert.equal(widened.resolution, "Hourly summaries");
+    const pannedDay = await waitFor(view, (v) => v?.resolution === "Five-minute observations" &&
+      v.bounds[0] === olderDay[0] && v.series.includes("Secco Spring · temperature"));
+    assert.deepEqual(pannedDay.bounds, olderDay);
+    assert.equal(historyRequests().filter((path) => path.includes("/detail/")).length, 2);
     await click('[data-period="week"]');
     const week = await view();
     assert.deepEqual(week.bounds, [now - 7 * DAY, now]);

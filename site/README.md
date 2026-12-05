@@ -28,27 +28,23 @@ see the [Pi guide](../deploy/raspberry-pi/README.md).
 
 ## Charts
 
-Select temperature, humidity, wind, rain, or solar irradiance. The default 24h
-view uses five-minute station observations. Current conditions load separately
-from the chart, which loads as it approaches the viewport and requests only the
-active history cadence. The 24h view switches to hourly summaries
-when panned outside the five-minute archive or widened past 24 hours. The 7d
-view starts with hourly summaries, with Bodega Marine and Valles Caldera
-available for selected measurements. Windows wider than 7 days and the 30d,
-1yr (365 days), and All history presets use daily summaries. Seasons and Monsoon
-aggregate daily records.
+The live 24h view loads five-minute readings on demand as you pan across up
+to 90 days of retained observations. Wider windows use summaries. The 7d view
+starts with hourly summaries and supports selected measurements from Bodega
+Marine and Valles Caldera. Windows wider than 7 days and the 30d, 1yr, and All
+history presets use daily summaries. Seasons and Monsoon aggregate daily
+records.
 In the Temperature view, select **Garage** under **Chart sources** to compare
 WN31 channel 1 with the outdoor station or view the garage on its own. Hourly
 and daily charts show interval lows and highs. Seasonal charts average daily
 lows and highs.
 See [the data contract](../docs/data.md) for stored units and aggregations.
 
-Live presets end at the visitor's current time and show gaps if observations
-are missing. Sample presets end at the sample timestamp. Drag the timeline
-window to pan without changing its width. Earlier and Later step by the current
-interval, using the station's local calendar for daily views. Drag the
-handles, select across the plot, or open Set date range to enter both ends in
-UTC. Short-range chart labels and tooltips show weekdays in Mountain Time.
+Live presets end at the current time and show gaps for missing readings.
+Sample presets end at the sample timestamp. Drag the timeline window to pan
+or use Earlier and Later to move one window at a time. To zoom, drag across
+the plot, move the timeline handles, or enter UTC dates in Set date range.
+Chart labels and tooltips use Mountain Time.
 A custom window retains its dates across metric changes, unit changes, and feed
 refreshes. Select a period or data mode to reset the window. The address bar
 updates when chart controls change or a pan or zoom finishes. The **Copy chart
