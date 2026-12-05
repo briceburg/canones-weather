@@ -20,7 +20,7 @@ case "$action" in
     snapshot=$(mktemp -d "$PWD/tmp/pilot-snapshot.XXXXXX")
     trap 'rm -rf -- "$snapshot"' EXIT
     ssh "${ssh_options[@]}" "$WEATHER_PI_SSH" \
-      'sudo -n tar -C /var/lib/canones-weather/pilot/public -cf - current.json history/recent.json history/hourly.json history/daily.json' \
+      'sudo -n tar -C /var/lib/canones-weather/pilot/public -cf - current.json history' \
       | tar -xf - -C "$snapshot"
     PYTHONPATH=src python3 - "$snapshot" <<'PY'
 import json, shutil, sys

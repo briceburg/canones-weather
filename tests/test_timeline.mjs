@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DAY, HOUR, HOURLY_PRESET_DAYS, calendarDayOffset, historyCadence, shiftWindow, timeDomain, timelineWindow, windowFromPercent } from "../site/canones/assets/timeline.js";
+import { DAY, HOUR, HOURLY_PRESET_DAYS, calendarDayOffset, historyCadence, shiftWindow, timeDomain, timelineWindow, utcDates, windowFromPercent } from "../site/canones/assets/timeline.js";
 
 test("the live hourly preset ends at now with stale or newly started history", () => {
   const now = Date.UTC(2026, 10, 24, 19, 35);
@@ -51,13 +51,16 @@ test("daily movement advances through a skipped hour and selects the first repea
   }
 });
 
-test("24h uses the five-minute archive and switches to hourly beyond its coverage", () => {
+test("24h uses dated five-minute files beyond the recent snapshot", () => {
   const through = Date.UTC(2026, 10, 24, 19, 35);
   const now = through + HOUR / 30;
   assert.equal(historyCadence(1, null, now, through), "recent");
   assert.equal(historyCadence(1, null, now), "hourly");
   const older = {from: through - DAY - HOUR, to: through - HOUR};
   assert.equal(historyCadence(1, older, now, through), "hourly");
+  assert.equal(historyCadence(1, older, now, through, older.from), "detail");
+  assert.equal(historyCadence(1, older, now, through, older.from + 1), "hourly");
+  assert.deepEqual(utcDates({...older, to: Date.UTC(2026, 10, 24)}), ["2026-11-23", "2026-11-24"]);
   const narrowed = {from: through - HOUR, to: through};
   assert.equal(historyCadence(1, narrowed, now, through), "recent");
   assert.equal(historyCadence(7, narrowed, now, through), "hourly");

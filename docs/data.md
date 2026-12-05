@@ -114,10 +114,9 @@ dates outside the 90-day detail window once daily summaries in R2 cover
 each measurement present in those files. A retired date returns
 `{"expired":true}`.
 
-The browser requests only the active chart cadence. Multi-year charts use the
-daily file. The publisher extends the public history across replacements and
-passes the previous published observation time to SD recovery. Public history
-does not contain the complete SQLite database.
+The publisher extends public history across replacements and passes the
+previous published observation time to SD recovery. Public history does not
+contain the complete SQLite database.
 
 ## Serving and freshness
 
@@ -127,7 +126,8 @@ history files before `current.json`. The five-minute snapshot and the current
 observation share a watermark. Hourly and daily snapshots have independent
 watermarks, and a recovery can change either file without advancing its
 watermark. The dashboard revalidates the current observation and active chart
-feed separately and keeps the last validated data for each.
+feed separately and keeps the last validated data for each. A reload revalidates
+the displayed files and can pick up published gap repairs.
 
 [Site configuration](../site/README.md) selects feeds by hostname and supports
 sample/live modes plus local Pi snapshots. Production defaults to live data;
@@ -139,8 +139,9 @@ observation retains its original timestamp.
 
 ## Dataset boundaries
 
-Keep pilot and verified datasets separate. The browser uses history matching
-the current observation’s dataset ID.
+Keep pilot and verified datasets separate. The browser uses summary snapshots
+matching the current observation’s dataset ID. Dated five-minute files match
+the station and deployment phase so detail survives collector replacements.
 
 ## Seasonal comparisons
 

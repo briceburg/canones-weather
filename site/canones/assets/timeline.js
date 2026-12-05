@@ -2,15 +2,24 @@ export const HOUR = 3600000;
 export const DAY = 24 * HOUR;
 export const HOURLY_PRESET_DAYS = 7;
 
-export function historyCadence(presetDays, view, end, recentThrough) {
+export function historyCadence(presetDays, view, end, recentThrough, detailStart = Infinity) {
   const from = view?.from ?? end - presetDays * DAY;
   const width = view ? view.to - view.from : presetDays * DAY;
   // Allow one millisecond of rounding at the two slider endpoints.
   if (presetDays === undefined || presetDays > HOURLY_PRESET_DAYS || width > HOURLY_PRESET_DAYS * DAY + 1)
     return "daily";
-  if (presetDays === 1 && width <= DAY + 1 && from >= recentThrough - DAY - 1 && from < recentThrough)
-    return "recent";
+  if (presetDays === 1 && width <= DAY + 1 && from < recentThrough) {
+    if (from >= recentThrough - DAY - 1) return "recent";
+    if (from >= detailStart) return "detail";
+  }
   return "hourly";
+}
+
+export function utcDates({from, to}) {
+  const dates = [];
+  for (let start = Math.floor(from / DAY) * DAY; start <= to; start += DAY)
+    dates.push(new Date(start).toISOString().slice(0, 10));
+  return dates;
 }
 
 export function timeDomain(first, now, days) {

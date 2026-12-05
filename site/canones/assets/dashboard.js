@@ -1,6 +1,6 @@
 import { settings } from "./common.js";
 import { seasonalRows } from "./seasons.js";
-import { DAY, HOUR, HOURLY_PRESET_DAYS, calendarDayOffset, historyCadence, shiftWindow, timeDomain, timelineWindow, windowFromPercent } from "./timeline.js";
+import { DAY, HOUR, HOURLY_PRESET_DAYS, calendarDayOffset, historyCadence, shiftWindow, timeDomain, timelineWindow, utcDates, windowFromPercent } from "./timeline.js";
 
 const $ = (id) => document.getElementById(id);
 const stationFormat = (options) => new Intl.DateTimeFormat("en-US", {timeZone: settings.station.timezone, ...options});
@@ -56,6 +56,10 @@ const periodDays = { day: 1, week: HOURLY_PRESET_DAYS, month: 30, year: 365, all
 const seasonalPeriods = ["seasons", "monsoon"];
 const minute = HOUR / 60;
 const archiveStep = 5 * minute;
+const detailRetention = 90 * DAY;
+const detailFields = ["temperature_c", "humidity_pct", "wind_speed_m_s", "wind_gust_m_s", "rain_mm", "solar_w_m2"];
+const summaryFields = [...detailFields, "temperature_min_c", "temperature_max_c"];
+const garageFields = ["garage_temperature_c", "garage_temperature_min_c", "garage_temperature_max_c"];
 const seasonCache = new WeakMap();
 const clippedRows = new WeakMap();
 const state = {
@@ -64,6 +68,7 @@ const state = {
   period: "day",
   units: "us",
   history: {},
+  detail: new Map(),
   viewport: null,
   showStation: true,
   showGarage: false,
@@ -76,10 +81,23 @@ function stationFeed() {
 function historyEnd() {
   return state.mode === "sample" ? Date.parse(settings.sample_observed_at) : Date.now();
 }
+function archiveThrough() {
+  return Math.max(currentFeed.data?.observedAt ?? -Infinity, state.history.recent?.data?.throughTime ?? -Infinity);
+}
+function detailStart(through = archiveThrough()) {
+  if (state.mode !== "live" || !numeric(through)) return Infinity;
+  const recordStart = parseTimestamp(currentFeed.data?.record_started_at);
+  return Math.max(Math.floor((through - detailRetention) / DAY) * DAY,
+    numeric(recordStart) ? recordStart : state.history.recent?.data?.recordStartedAt ?? -Infinity);
+}
 function chartCadence(end = historyEnd()) {
-  const recentThrough = Math.max(currentFeed.data?.observedAt ?? -Infinity, state.history.recent?.data?.throughTime ?? -Infinity);
+  const recentThrough = archiveThrough();
   if (state.period === "day" && !state.viewport && recentThrough === -Infinity) return "recent";
-  return historyCadence(periodDays[state.period], state.viewport, end, recentThrough);
+  const start = detailStart(recentThrough);
+  const cadence = historyCadence(periodDays[state.period], state.viewport, end, recentThrough, start);
+  const hourlyStart = Math.floor(recentThrough / HOUR) * HOUR - 30 * DAY;
+  return cadence === "hourly" && state.period === "day" && numeric(start) && state.viewport?.to <= hourlyStart
+    ? "daily" : cadence;
 }
 function supportsMetric(source, cadence) {
   return source[cadence]?.includes(state.metric) ?? false;
@@ -119,9 +137,12 @@ function rememberViewport(event) {
     ? {from: zoom.startValue, to: zoom.endValue}
     : windowFromPercent(timelineDomain, zoom);
   if (!(view.from < view.to)) return;
+  const previous = timelineDomain.cadence === "detail" ? utcDates(state.viewport).join() : null;
   state.viewport = timelineWindow(timelineDomain, periodDays[state.period], view);
   scheduleViewportLink();
-  if (chartCadence(timelineDomain.end) !== timelineDomain.cadence) {
+  const cadence = chartCadence(timelineDomain.end);
+  if (cadence !== timelineDomain.cadence ||
+      (cadence === "detail" && previous !== utcDates(state.viewport).join())) {
     renderChart();
   } else {
     renderPeriodSelection();
@@ -139,8 +160,10 @@ function zoomTo(view) {
 }
 function moveWindow(direction) {
   const view = currentWindow();
-  const offset = timelineDomain.cadence === "daily" ? calendarDayOffset(view.from, direction, settings.station.timezone)
-    : direction * (timelineDomain.cadence === "recent" ? archiveStep : HOUR);
+  const span = view.to - view.from;
+  const offset = timelineDomain.cadence === "daily"
+    ? calendarDayOffset(view.from, direction * Math.max(1, Math.round(span / DAY)), settings.station.timezone)
+    : direction * span;
   const next = shiftWindow(timelineDomain, view, offset);
   if (next.from !== view.from) zoomTo(next);
 }
@@ -257,19 +280,35 @@ function validHistory(data, cadence) {
     (state.mode === "live" && !data.deployment?.dataset_id)
   )
     throw new Error("The history feed is incomplete.");
-  const fields = ["temperature_c", "humidity_pct", "wind_speed_m_s", "wind_gust_m_s", "rain_mm", "solar_w_m2"];
-  if (cadence !== "recent") fields.push("temperature_min_c", "temperature_max_c");
-  const garageFields = ["garage_temperature_c", "garage_temperature_min_c", "garage_temperature_max_c"];
   const rows = parseRows(data.rows, throughTime, (row, at) => {
     if (cadence !== "recent" && at >= throughTime) throw new Error("History includes an unfinished interval.");
-    for (const field of fields)
-      if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
-    for (const field of garageFields)
-      if (row[field] != null && !numeric(row[field])) throw new Error("History contains an invalid value.");
+    validateHistoryFields(row, cadence !== "recent");
   });
   const history = {...data, throughTime, recordStartedAt, rows};
   if (!matchesCurrentDataset(history)) throw new Error("Current observations use a different history dataset.");
   return history;
+}
+function validateHistoryFields(row, summary) {
+  for (const field of summary ? summaryFields : detailFields)
+    if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
+  for (const field of garageFields)
+    if (row[field] != null && !numeric(row[field])) throw new Error("History contains an invalid value.");
+}
+function archivePhase() {
+  return (currentFeed.data ?? state.history.recent?.data)?.deployment?.phase;
+}
+function validDetail(data, date) {
+  if (data.expired === true) return {rows: []};
+  validEnvelope(data);
+  const phase = archivePhase();
+  if (data.station_id !== settings.station.id || data.date !== date || !Array.isArray(data.rows) ||
+      !phase || !data.deployment?.dataset_id || data.deployment.phase !== phase)
+    throw new Error("Archive detail does not match the station or date.");
+  const start = Date.parse(date);
+  return {...data, rows: parseRows(data.rows, start + DAY - 1, (row, at) => {
+    if (at < start) throw new Error("An observation is outside its archive date.");
+    validateHistoryFields(row, false);
+  })};
 }
 function validReference(data, key, cadence) {
   const hourly = cadence === "hourly";
@@ -525,10 +564,25 @@ function groupedRows(rows, seasonal) {
   }
   return summaries[state.period] ??= seasonalRows(rows, state.period === "monsoon", settings.station.timezone);
 }
+function datedHistory(end) {
+  const feeds = utcDates(state.viewport).map((date) => state.detail.get(date)).filter(Boolean);
+  const rows = rowsThrough(feeds.flatMap(({data}) => data?.rows ?? []), Math.min(end, archiveThrough()));
+  // A null point breaks the line across an absent archive interval.
+  return {
+    rows: rows.flatMap((row, index) => {
+      const previous = rows[index - 1];
+      return previous && row.at - previous.at > archiveStep ? [{at: previous.at + archiveStep}, row] : [row];
+    }),
+    loaded: feeds.some(({data}) => data),
+    loading: feeds.some(({loading, data}) => loading && !data),
+    failed: feeds.some(({failed}) => failed),
+  };
+}
 function renderChart() {
   if (!chartRequested) return;
   const end = historyEnd();
   const cadence = chartCadence(end);
+  const detail = cadence === "detail";
   loadHistory(cadence);
   if (!chart) return;
   renderPeriodSelection();
@@ -536,13 +590,16 @@ function renderChart() {
   $("monsoon-source").hidden = state.period !== "monsoon";
   const days = periodDays[state.period];
   const daily = !seasonal && cadence === "daily";
-  const recent = cadence === "recent";
+  const recent = cadence === "recent" || detail;
   const historyFeed = localHistoryActive() && state.history[cadence];
   const loadedHistory = historyFeed?.data;
   const history = loadedHistory && matchesCurrentDataset(loadedHistory) ? loadedHistory : null;
   const resolution = seasonal ? (state.period === "monsoon" ? "Monsoon" : "Seasonal")
     : daily ? "Daily" : recent ? "Five-minute" : "Hourly";
-  let rows = groupedRows(rowsThrough(history?.rows, end), seasonal);
+  const dated = detail && localHistoryActive() ? datedHistory(end) : null;
+  let rows = dated?.rows ?? groupedRows(rowsThrough(history?.rows, end), seasonal);
+  const localFeed = dated ?? historyFeed;
+  const localLoaded = dated?.loaded ?? Boolean(history);
   const {label, field, convert = (value) => numeric(value) ? value : null} = metrics[state.metric];
   const stationName = state.mode === "sample" ? "Sample station" : stationSource.name;
   garageInput.disabled = state.metric !== "temperature";
@@ -614,7 +671,8 @@ function renderChart() {
   const range = !endpoints.length ? "No history available" : seasonal
     ? `${endpoints[0].label} – ${endpoints.at(-1).label}`
     : `Available ${dateFormat.format(endpoints[0].at)} – ${dateFormat.format(endpoints.at(-1).at)}`;
-  const stationStatus = historyFeed?.failed ? (history ? "Station refresh failed" : "Station history unavailable")
+  const stationStatus = dated?.loading ? "Loading station history…"
+    : localFeed?.failed ? (localLoaded ? "Some station history is unavailable" : "Station history unavailable")
     : recent && history && currentFeed.data && history.throughTime !== currentFeed.data.observedAt
       ? "Station history and current observations updated at different times" : "";
   $("history-range").textContent = [range, stationStatus].filter(Boolean).join(" · ");
@@ -641,8 +699,8 @@ function renderChart() {
     const visible = [visibleLocal(plottedFields) && stationName, garageInWindow && garageSource.name,
       visibleReferences.size > 0 && "Reference history"].filter(Boolean);
     const subtitle = `${visible.join(" + ") || "No readings in this window"} · Mountain Time`;
-    const garageMessage = garageActive() && !historyFeed?.loading
-      ? availability({loaded: Boolean(history), failed: historyFeed?.failed, visible: garageInWindow})
+    const garageMessage = garageActive() && !localFeed?.loading
+      ? availability({loaded: localLoaded, failed: localFeed?.failed, visible: garageInWindow})
       : "";
     sourceStatus(garageSource, garageMessage);
     if ($("history-subtitle").textContent !== subtitle) $("history-subtitle").textContent = subtitle;
@@ -650,8 +708,9 @@ function renderChart() {
     return visible.length > 0;
   }
   const description = $("chart-description");
-  $("timeline-controls").hidden = seasonal || (!localHasData && !referenceHasData);
-  if (!localHasData && !referenceHasData) {
+  const showTimeline = detail && localHistoryActive();
+  $("timeline-controls").hidden = seasonal || (!showTimeline && !localHasData && !referenceHasData);
+  if (!showTimeline && !localHasData && !referenceHasData) {
     describeCoverage();
     const loading = historyFeed?.loading || selectedReferences.some((reference) => reference.loading);
     const selectionPrompt = hasReferenceOptions
@@ -723,12 +782,13 @@ function renderChart() {
       label: {formatter: "{b}", color: stationSource.color, position: "insideEndTop"},
     };
   }
-  // Keep older hourly dates reachable from the rolling five-minute archive.
-  const oldestHourly = recent && history ? Math.max(
+  // The sample chart has only the recent and summary snapshots.
+  const oldestHourly = cadence === "recent" && history && !numeric(detailStart()) ? Math.max(
     Math.floor((history.recordStartedAt - 1) / HOUR) * HOUR,
     Math.floor(history.throughTime / HOUR) * HOUR - 30 * DAY,
   ) : Infinity;
-  const first = Math.min(endpoints[0].at, oldestHourly ?? Infinity, state.viewport?.from ?? Infinity);
+  const oldestDetail = state.period === "day" ? detailStart() : Infinity;
+  const first = Math.min(endpoints[0]?.at ?? Infinity, oldestHourly, oldestDetail, state.viewport?.from ?? Infinity);
   timelineDomain = seasonal ? {seasonal: true} : {...timeDomain(first, end, days), cadence};
   const view = seasonal ? null : currentWindow();
   const zoom = seasonal ? state.viewport ?? {start: 0, end: 100} : {...zoomValues(view), minValueSpan: 1};
@@ -742,12 +802,7 @@ function renderChart() {
     $("timeline-later").disabled = view.to >= timelineDomain.end;
   };
   if (seasonal) describeCoverage();
-  else {
-    const step = daily ? "one day" : recent ? "five minutes" : "one hour";
-    $("timeline-earlier").setAttribute("aria-label", `Move window ${step} earlier`);
-    $("timeline-later").setAttribute("aria-label", `Move window ${step} later`);
-    renderWindow(view);
-  }
+  else renderWindow(view);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const seasonLabel = (row) => {
     if (comparisons.length) return row.label;
@@ -884,12 +939,14 @@ function renderChart() {
   const measurement = state.metric === "temperature" && !recent
     ? seasonal ? "average daily temperature highs and lows" : "temperature highs and lows"
     : label.toLowerCase();
-  $("chart").setAttribute("aria-label", `${resolution} ${measurement} chart for ${sources}`);
+  $("chart").setAttribute("aria-label", sources ? `${resolution} ${measurement} chart for ${sources}`
+    : `${resolution} ${measurement} chart. No readings in this window.`);
 }
 function loadMode() {
   const source = stationFeed();
   currentFeed = {};
   state.history = {};
+  state.detail.clear();
   $("json-link").hidden = !source;
   selected("mode", state.mode);
   if (!source) {
@@ -909,9 +966,11 @@ async function loadCurrent() {
   const source = stationFeed();
   if (!source || entry.loading) return;
   const previous = entry.data;
+  const previousPhase = archivePhase();
   await refreshFeed(entry, new URL("current.json", source), validCurrent);
   if (entry !== currentFeed) return;
   if (previous && !matchesCurrentDataset(previous)) state.history = {};
+  if (previousPhase !== archivePhase()) state.detail.clear();
   for (const [cadence, cached] of Object.entries(state.history))
     if (cached.data && !matchesCurrentDataset(cached.data)) delete state.history[cadence];
   if (entry.failed) {
@@ -929,10 +988,22 @@ async function loadCurrent() {
 async function loadHistory(cadence) {
   const source = stationFeed();
   if (!source || !localHistoryActive()) return;
+  if (cadence === "detail") {
+    for (const date of utcDates(state.viewport)) loadDetail(source, date);
+    return;
+  }
   const entry = state.history[cadence] ??= {};
   const maxAge = state.mode === "sample" ? Infinity : archiveStep;
   const changed = await refreshFeed(entry, new URL(`history/${cadence}.json`, source), (data) => validHistory(data, cadence), {maxAge});
   if (changed && entry === state.history[cadence] && cadence === chartCadence() && localHistoryActive()) renderChart();
+}
+async function loadDetail(source, date) {
+  if (!state.detail.has(date)) state.detail.set(date, {});
+  const entry = state.detail.get(date);
+  const changed = await refreshFeed(entry, new URL(`history/detail/${date}.json`, source),
+    (data) => validDetail(data, date), {maxAge: archiveStep});
+  if (changed && entry === state.detail.get(date) && localHistoryActive() &&
+      chartCadence() === "detail" && utcDates(state.viewport).includes(date)) renderChart();
 }
 for (const group of ["metric", "period", "units", "mode"]) {
   for (const button of document.querySelectorAll(`[data-${group}]`))
