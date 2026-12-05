@@ -126,6 +126,8 @@ def test_bodega_refresh_handles_the_local_year_rollover(monkeypatch, runner_day,
 
 
 def test_hourly_reference_uses_completed_utc_hours_and_preserves_quality_gaps(monkeypatch):
+    unavailable = True
+
     def record(day, hour, solar=0, humidity_flag=0):
         return (
             f"03062 {day} {hour} 20251231 1700 2.622 -106.52 35.86 3.5 4.3 4.9 3.3 0.0 "
@@ -134,12 +136,17 @@ def test_hourly_reference_uses_completed_utc_hours_and_preserves_quality_gaps(mo
         )
 
     def download(url):
+        nonlocal unavailable
         assert url.endswith("-NM_Los_Alamos_13_W.txt")
+        if unavailable:
+            unavailable = False
+            raise HTTPError(url, 503, "Service unavailable", None, None)
         if "/2025/" in url:
             return record("20260101", "0000", solar=-99999, humidity_flag=3)
         return "\n".join((record("20260101", "0200", solar=123), record("20260101", "0300")))
 
     monkeypatch.setattr(reference, "download", download)
+    monkeypatch.setattr(reference, "sleep", lambda _: None)
     now = datetime(2026, 1, 1, 2, 17, tzinfo=timezone.utc)
     data = reference.fetch_hourly_reference("valles-caldera", now=now)
     first, gap, last = data["hourly"]

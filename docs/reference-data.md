@@ -205,15 +205,17 @@ OpenTofu publisher output. The Sóller job uses the repository secret
 `AEMET_API_KEY`. The normal Sóller job reads its previous validated R2 object and
 requests the latest 14 covered dates plus any new dates. A normal update uses one
 AEMET metadata request and one download. It keeps prior observations for dates
-AEMET omits and replaces a date if AEMET returns a revision. Rate-limit retries
-honor short `Retry-After` delays and stop on longer ones. Use the daily workflow's
+AEMET omits and replaces a date if AEMET returns a revision. Provider downloads
+retry transient HTTP failures and rate limits, honoring `Retry-After` up to
+60 seconds. Use the daily workflow's
 `soller_full` dispatch option to bootstrap a missing archive or rebuild older
 history. Keep source downloads out of Git.
 
 [Public feed freshness checks](../.github/workflows/reference-freshness.yml)
-run separately from refreshes. The hourly check runs every three hours and
-allows four hours since retrieval and six hours since the latest usable
-observation. The daily check runs once per day and allows 48 hours since
+run on their own schedule. Every three hours the hourly check can trigger a
+backup refresh if the last downloads are over four hours old or the public
+feeds are unavailable. It then checks retrieval and the six-hour limit for the
+latest usable observation. The daily check runs once per day and allows 48 hours since
 retrieval. Daily coverage limits range from seven to 45 days depending on the
 provider and station. `bin/check-references` and `bin/check-references --hourly`
 can also run on an independent scheduler without publishing credentials.

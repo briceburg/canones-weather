@@ -10,8 +10,31 @@ permissions:
   contents: read
 
 jobs:
-  hourly:
+  hourly-retrieval:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '29 */3 * * *'
+    outputs:
+      stale: ${{ steps.retrieval.outcome == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: retrieval
+        continue-on-error: true
+        run: python3 bin/check-references --hourly --retrieval-only
+  refresh-hourly:
+    needs: hourly-retrieval
+    if: github.ref == 'refs/heads/main' && needs.hourly-retrieval.outputs.stale == 'true'
+    uses: ./.github/workflows/reference-data.yml
+    with:
+      hourly: true
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  hourly:
+    needs: [hourly-retrieval, refresh-hourly]
+    if: ${{ !cancelled() && needs.hourly-retrieval.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

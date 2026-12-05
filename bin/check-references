@@ -19,7 +19,7 @@ def daily_coverage_limit(key):
     return {"RCC-ACIS": 7, "USCRN": 7, "AEMET": 10}.get(STATIONS[key].get("provider"), 21)
 
 
-def check(data, key, now, hourly):
+def check(data, key, now, hourly, *, retrieval_only=False):
     if data.get("schema_version") != 1 or data.get("kind") != "reference" or data["source"]["id"] != key:
         raise ValueError("Unexpected reference identity")
     retrieved = datetime.fromisoformat(data["retrieved_at"])
@@ -36,7 +36,7 @@ def check(data, key, now, hourly):
     problems = []
     if not -timedelta(minutes=5) <= retrieved_age <= timedelta(hours=4 if hourly else 48):
         problems.append(f"retrieval timestamp age {retrieved_age}")
-    if not -future_tolerance <= coverage_age <= coverage_limit:
+    if not retrieval_only and not -future_tolerance <= coverage_age <= coverage_limit:
         problems.append(f"observation coverage age {coverage_age}")
     return f"downloaded {retrieved.isoformat()}, observations through {cutoff}", problems
 
@@ -44,6 +44,7 @@ def check(data, key, now, hourly):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hourly", action="store_true", help="Check hourly feeds instead of daily feeds")
+    parser.add_argument("--retrieval-only", action="store_true", help="Check download freshness for refresh recovery")
     args = parser.parse_args()
     config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
     base = config["reference_feed"]
@@ -53,7 +54,7 @@ def main():
         path = f"hourly/{key}" if args.hourly else key
         try:
             data = json.loads(download(f"{base.rstrip('/')}/{path}.json"))
-            summary, problems = check(data, key, now, args.hourly)
+            summary, problems = check(data, key, now, args.hourly, retrieval_only=args.retrieval_only)
             print(f"{path}: {summary}", flush=True)
             if problems:
                 failed = True
