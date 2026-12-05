@@ -42,9 +42,10 @@ See [the data contract](../docs/data.md) for stored units and aggregations.
 
 Live presets end at the current time and show gaps for missing readings.
 Sample presets end at the sample timestamp. Drag the timeline window to pan
-or use Earlier and Later to move one window at a time. To zoom, drag across
-the plot, move the timeline handles, or enter UTC dates in Set date range.
-Chart labels and tooltips use Mountain Time.
+or use Earlier and Later to move one window at a time. Tap or hover to inspect
+a reading. To zoom, drag across the plot with a mouse, move the timeline
+handles, or enter UTC dates in Set date range. Chart labels and tooltips use
+Mountain Time.
 A custom window retains its dates across metric changes, unit changes, and feed
 refreshes. Select a period or data mode to reset the window. The address bar
 updates when chart controls change or a pan or zoom finishes. The **Copy chart
