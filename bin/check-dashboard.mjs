@@ -8,7 +8,7 @@ await withBrowser(async (call, evaluate) => {
   await call("Page.navigate", {url: config.environments.prod.station});
   const wait = expression => waitFor(() => evaluate(expression), Boolean, 400);
   await wait('document.querySelector("#status.fresh") && /[0-9]/.test(document.querySelector("#temperature").textContent)');
-  await evaluate('document.querySelector("#chart").scrollIntoView()');
+  await evaluate('document.querySelector("#chart").scrollIntoView({behavior: "instant"})');
   const selected = ["show-station-history"];
   const history = period => wait(`(() => {
     const option = window.echarts?.getInstanceByDom(document.querySelector("#chart"))?.getOption();
@@ -37,8 +37,12 @@ await withBrowser(async (call, evaluate) => {
     })()`);
     for (const type of ["mousePressed", "mouseReleased"])
       await call("Input.dispatchMouseEvent", {type, ...point, button: "left", clickCount: 1});
+    assert(await evaluate(`document.getElementById("${id}").checked`), `Click missed ${id}`);
     selected.push(id);
-    await history(period);
-    console.log(await evaluate('document.querySelector("#control-note").innerText'));
+    try {
+      await history(period);
+    } finally {
+      console.log(await evaluate('document.querySelector("#control-note").innerText'));
+    }
   }
 });
