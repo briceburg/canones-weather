@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 import weewx
-import weewx.manager
-import weewx.schemas.wview_extended
 
 from canones_weather import station
 from canones_weather.export import export
@@ -57,7 +55,9 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
     check_pages_history(ROOT)
 
 
-def test_rename_updates_presentation_without_changing_observations_or_identity(tmp_path, monkeypatch, object_store):
+def test_rename_updates_presentation_without_changing_observations_or_identity(
+    tmp_path, monkeypatch, object_store, database, open_archive
+):
     metadata = station.load_station()
     metadata_path = tmp_path / "station.json"
     metadata_path.write_text(json.dumps(metadata))
@@ -65,7 +65,6 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(t
     public = tmp_path / "public"
     site = tmp_path / "dist"
     record = {"dateTime": 1794626100, "usUnits": weewx.METRICWX, "interval": 5, "outTemp": 12.5}
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
     _, _, uploads = object_store
     publisher = {
         "source_root": str(public),
@@ -76,9 +75,7 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(t
     state = tmp_path / "publisher"
     history_files = ["history/daily.json", "history/hourly.json", "history/recent.json"]
 
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
+    with open_archive(database) as manager:
         manager.addRecord(record)
         before_record = manager.getRecord(record["dateTime"])
         export(manager, record, public)
@@ -126,7 +123,7 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(t
         assert heading in page
         assert f'aria-label="View {escape(name)} station on OpenStreetMap"' in page
         config = json.loads((site / route / "assets/site-config.json").read_text())
-        assert config["station"] == metadata
+        assert config["station"] == current["station"] == {key: metadata[key] for key in ("id", "name", "timezone")}
         before_config = before_configs[route]
         before_config["station"]["name"] = name
         assert config == before_config

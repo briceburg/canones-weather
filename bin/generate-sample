@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from canones_weather.station import HISTORY_FILES, load_station  # noqa: E402
+from canones_weather import station  # noqa: E402
 
-STATION = load_station()
+STATION = station.station_identity(station.load_station())
 ZONE = ZoneInfo(STATION["timezone"])
 THROUGH = datetime(2026, 8, 15, 18, tzinfo=timezone.utc)
 START = date(2024, 1, 1)
@@ -34,7 +34,7 @@ def iso(timestamp):
 
 
 def observation(timestamp):
-    local = datetime.fromtimestamp(timestamp - 150, ZONE)
+    local = datetime.fromtimestamp(timestamp - station.ARCHIVE_INTERVAL // 2, ZONE)
     day = local.timetuple().tm_yday
     hour = local.hour + local.minute / 60
     summer = math.cos(2 * math.pi * (day - 200) / 365.2425)
@@ -98,19 +98,21 @@ def summary(rows, timestamp):
 
 def main():
     stop = int(THROUGH.timestamp())
+    interval = station.ARCHIVE_INTERVAL
+    hourly_start = stop // 3600 * 3600 - station.HOURLY_HISTORY_DAYS * 86400
     daily, hourly, recent, today = [], [], [], []
     current_day = START
     while current_day <= THROUGH.astimezone(ZONE).date():
         start = int(datetime.combine(current_day, time(), ZONE).timestamp())
         end = int(datetime.combine(current_day + timedelta(days=1), time(), ZONE).timestamp())
-        rows = [observation(t) for t in range(start + 300, min(end, stop) + 1, 300)]
+        rows = [observation(t) for t in range(start + interval, min(end, stop) + 1, interval)]
         if end <= stop:
             daily.append(summary(rows, start))
         else:
             today = rows
         recent.extend(row for row in rows if stop - 86400 < datetime.fromisoformat(row["at"]).timestamp() <= stop)
-        if end > stop - 30 * 86400:
-            for hour in range(max(start, stop // 3600 * 3600 - 30 * 86400), min(end, stop // 3600 * 3600), 3600):
+        if end > hourly_start:
+            for hour in range(max(start, hourly_start), min(end, stop // 3600 * 3600), 3600):
                 observations = [
                     row for row in rows if hour < datetime.fromisoformat(row["at"]).timestamp() <= hour + 3600
                 ]
@@ -125,7 +127,8 @@ def main():
         "pressure": {
             "source": "Synthetic sample observations",
             **{field: latest[field] for field in PRESSURE_FIELDS},
-            "station_change_3h_hpa": latest["station_pressure_hpa"] - recent[-37]["station_pressure_hpa"],
+            "station_change_3h_hpa": latest["station_pressure_hpa"]
+            - recent[-1 - 3 * 3600 // interval]["station_pressure_hpa"],
         },
         "garage": {"source": "Synthetic sample observations", "temperature_c": latest["garage_temperature_c"]},
         "outdoor": {
@@ -146,13 +149,13 @@ def main():
     history = {
         **envelope,
         "station_id": STATION["id"],
-        "record_started_at": iso(datetime.combine(START, time(), ZONE).timestamp() + 300),
+        "record_started_at": iso(datetime.combine(START, time(), ZONE).timestamp() + interval),
     }
     root = Path(__file__).resolve().parent.parent / "site/canones/data/sample"
     midnight = datetime.combine(THROUGH.astimezone(ZONE).date(), time(), ZONE).timestamp()
     documents = [("current.json", current)]
     documents.extend(
-        (HISTORY_FILES[cadence], {**history, "cadence": cadence, "through": iso(through), "rows": rows})
+        (station.HISTORY_FILES[cadence], {**history, "cadence": cadence, "through": iso(through), "rows": rows})
         for cadence, through, rows in (
             ("recent", stop, recent),
             ("hourly", stop // 3600 * 3600, hourly),

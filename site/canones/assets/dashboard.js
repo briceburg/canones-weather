@@ -28,6 +28,7 @@ function chartSource(input) {
   const {color, pattern} = input.closest(".reference-option").dataset;
   return {
     input,
+    selected: false,
     name: input.labels[0].textContent,
     color,
     pattern: pattern ? pattern.split(" ").map(Number) : "solid",
@@ -36,17 +37,14 @@ function chartSource(input) {
 }
 const stationSource = chartSource($("show-station-history"));
 const garageSource = chartSource($("show-garage-history"));
-const {input: stationInput} = stationSource;
-const {input: garageInput} = garageSource;
-const garageActive = () => state.showGarage && state.metric === "temperature";
-const localHistoryActive = () => state.showStation || garageActive();
+const garageActive = () => garageSource.selected && state.metric === "temperature";
+const localHistoryActive = () => stationSource.selected || garageActive();
 const references = [...document.querySelectorAll("[data-control]")].map((input) => ({
   ...chartSource(input),
   key: input.dataset.control,
   daily: input.dataset.metrics.split(" "),
   hourly: input.dataset.hourlyMetrics?.split(" ") ?? [],
   open: $(`${input.id}-open`),
-  selected: false,
   feeds: {},
 }));
 const referenceRefresh = {daily: HOUR, hourly: HOUR / 4};
@@ -55,8 +53,9 @@ const hourlyDelay = 3 * HOUR;
 const periodDays = { day: 1, week: HOURLY_PRESET_DAYS, month: 30, year: 365, all: Infinity };
 const seasonalPeriods = ["seasons", "monsoon"];
 const minute = HOUR / 60;
-const archiveStep = 5 * minute;
-const detailRetention = 90 * DAY;
+const archiveStep = settings.history.interval_seconds * 1000;
+const detailRetention = settings.history.detail_days * DAY;
+const hourlyStart = (through) => Math.floor(through / HOUR) * HOUR - settings.history.hourly_days * DAY;
 const detailFields = ["temperature_c", "humidity_pct", "wind_speed_m_s", "wind_gust_m_s", "rain_mm", "solar_w_m2"];
 const summaryFields = [...detailFields, "temperature_min_c", "temperature_max_c"];
 const garageFields = ["garage_temperature_c", "garage_temperature_min_c", "garage_temperature_max_c"];
@@ -71,8 +70,7 @@ const state = {
   history: {},
   detail: new Map(),
   viewport: null,
-  showStation: true,
-  showGarage: false,
+  get seasonal() { return seasonalPeriods.includes(this.period); },
 };
 let currentFeed = {};
 function stationFeed() {
@@ -96,8 +94,7 @@ function chartCadence(end = historyEnd()) {
   if (state.period === "day" && !state.viewport && recentThrough === -Infinity) return "recent";
   const start = detailStart(recentThrough);
   const cadence = historyCadence(periodDays[state.period], state.viewport, end, recentThrough, start);
-  const hourlyStart = Math.floor(recentThrough / HOUR) * HOUR - 30 * DAY;
-  return cadence === "hourly" && state.period === "day" && numeric(start) && state.viewport?.to <= hourlyStart
+  return cadence === "hourly" && state.period === "day" && numeric(start) && state.viewport?.to <= hourlyStart(recentThrough)
     ? "daily" : cadence;
 }
 function supportsMetric(source, cadence) {
@@ -394,7 +391,7 @@ function resetPresetSources() {
   const chosen = references.filter((source) => source.selected);
   for (const source of chosen) source.selected = supportsMetric(source, cadence);
   if (chosen.length && !chosen.some((source) => source.selected))
-    state.showStation = stationInput.checked = true;
+    stationSource.selected = stationSource.input.checked = true;
 }
 function restoreChartLink() {
   const query = new URLSearchParams(location.search);
@@ -409,9 +406,9 @@ function restoreChartLink() {
   }
   const sources = new Set(query.getAll("source"));
   for (const source of references) source.selected = sources.has(source.key);
-  state.showStation = stationInput.checked = query.get("station") !== "0";
-  state.showGarage = garageInput.checked = query.get("garage") === "1";
-  if (seasonalPeriods.includes(state.period)) {
+  stationSource.selected = stationSource.input.checked = query.get("station") !== "0";
+  garageSource.selected = garageSource.input.checked = query.get("garage") === "1";
+  if (state.seasonal) {
     const [start, end] = (query.get("zoom") ?? "").split(",").map(Number);
     if (start >= 0 && start < end && end <= 100) state.viewport = {start, end};
   } else {
@@ -420,14 +417,14 @@ function restoreChartLink() {
   }
 }
 function chartLink() {
-  const {period, metric, units, mode, showStation, viewport} = state;
+  const {period, metric, units, mode, viewport} = state;
   const query = new URLSearchParams({period, metric, units, mode});
   const cadence = chartCadence();
   for (const source of references)
     if (source.selected && supportsMetric(source, cadence)) query.append("source", source.key);
   if (metric === "pressure") query.set("pressure", state.pressure);
-  if (!showStation) query.set("station", "0");
-  if (state.showGarage) query.set("garage", "1");
+  if (!stationSource.selected) query.set("station", "0");
+  if (garageSource.selected) query.set("garage", "1");
   if (numeric(viewport?.from) && numeric(viewport?.to)) {
     query.set("from", new Date(viewport.from).toISOString());
     query.set("to", new Date(viewport.to).toISOString());
@@ -655,29 +652,35 @@ function renderChart() {
   loadHistory(cadence);
   if (!chart) return;
   renderPeriodSelection();
-  const seasonal = seasonalPeriods.includes(state.period);
-  $("monsoon-source").hidden = state.period !== "monsoon";
-  const days = periodDays[state.period];
+  const {metric, period, seasonal} = state;
+  const sample = state.mode === "sample";
+  const isRain = metric === "rain";
+  const temperature = metric === "temperature";
+  const scale = temperature || metric === "pressure";
+  const local = localHistoryActive();
+  $("monsoon-source").hidden = period !== "monsoon";
+  const days = periodDays[period];
   const daily = !seasonal && cadence === "daily";
   const recent = cadence === "recent" || detail;
-  const historyFeed = localHistoryActive() && state.history[cadence];
+  const historyFeed = local && state.history[cadence];
   const loadedHistory = historyFeed?.data;
   const history = loadedHistory && matchesCurrentDataset(loadedHistory) ? loadedHistory : null;
-  const resolution = seasonal ? (state.period === "monsoon" ? "Monsoon" : "Seasonal")
+  const resolution = seasonal ? (period === "monsoon" ? "Monsoon" : "Seasonal")
     : daily ? "Daily" : recent ? "Five-minute" : "Hourly";
-  const dated = detail && localHistoryActive() ? datedHistory(end) : null;
+  const dated = detail && local ? datedHistory(end) : null;
   let rows = dated?.rows ?? groupedRows(rowsThrough(history?.rows, end), seasonal);
   const localFeed = dated ?? historyFeed;
   const localLoaded = dated?.loaded ?? Boolean(history);
-  const {label, field, convert = (value) => numeric(value) ? value : null} = metrics[state.metric];
-  const stationName = state.mode === "sample" ? "Sample station" : stationSource.name;
-  $("pressure-options").hidden = state.metric !== "pressure";
-  garageInput.disabled = state.metric !== "temperature";
+  const {label, field, convert = (value) => numeric(value) ? value : null} = metrics[metric];
+  const stationName = sample ? "Sample station" : stationSource.name;
+  $("pressure-options").hidden = metric !== "pressure";
+  garageSource.input.disabled = !temperature;
   $("history-resolution").textContent = recent ? "Five-minute observations" : `${resolution} summaries`;
-  const measurementFields = state.metric === "temperature" && !recent ? [
+  const temperatureSummary = temperature && !recent;
+  const measurementFields = temperatureSummary ? [
     ["temperature_max_c", seasonal ? "avg high" : "high"],
     ["temperature_min_c", seasonal ? "avg low" : "low"],
-  ] : [[field, seasonal && state.metric === "rain" ? "total precipitation" : label.toLowerCase()]];
+  ] : [[field, seasonal && isRain ? "total precipitation" : label.toLowerCase()]];
   const hasReferenceValue = (row) => measurementFields.some(([key]) => numeric(row[key]));
   const {selectedReferences, comparisons, controlNote, showReferences, hasReferenceOptions} =
     chartReferences(cadence, end, seasonal, hasReferenceValue);
@@ -704,30 +707,35 @@ function renderChart() {
     : recent && history && currentFeed.data && history.throughTime !== currentFeed.data.observedAt
       ? "Station history and current observations updated at different times" : "";
   $("history-range").textContent = [range, stationStatus].filter(Boolean).join(" · ");
-  const referenceHasData = comparisons.some((item) => item.rows.some(hasReferenceValue));
-  const stationFields = state.metric === "wind" ? [...measurementFields, ["wind_gust_m_s", "peak gust"]] : measurementFields;
-  const plottedFields = state.showStation ? stationFields.filter(([key]) => rows.some((row) => numeric(row[key]))) : [];
-  const garageFields = garageActive() ? measurementFields.map(([key, suffix]) => [`garage_${key}`, suffix])
-    .filter(([key]) => rows.some((row) => numeric(row[key]))) : [];
-  const stationHasData = plottedFields.length > 0;
-  const localHasData = stationHasData || garageFields.length > 0;
+  const stationFields = metric === "wind" ? [...measurementFields, ["wind_gust_m_s", "peak gust"]] : measurementFields;
+  const garage = garageActive();
+  const seriesGroup = (source, rows, fields, name = source.name) => ({
+    source, name, rows, fields: fields.filter(([key]) => rows.some((row) => numeric(row[key]))),
+  });
+  const station = seriesGroup(stationSource, rows, stationSource.selected ? stationFields : [], stationName);
+  const garageGroup = seriesGroup(garageSource, rows,
+    garage ? measurementFields.map(([key, suffix]) => [`garage_${key}`, suffix]) : []);
+  const referenceGroups = comparisons.map(({source, rows}) => seriesGroup(source, rows, measurementFields));
+  const plotted = [station, garageGroup, ...referenceGroups].filter(({fields}) => fields.length);
+  const stationHasData = station.fields.length > 0;
+  const referenceHasData = referenceGroups.some(({fields}) => fields.length);
+
   function describeCoverage(view) {
     const [first, last] = seasonal && state.viewport
       ? [state.viewport.start, state.viewport.end].map((percent) => Math.round(percent * (rows.length - 1) / 100))
       : [0, rows.length - 1];
     const inWindow = seasonal ? (_, index) => index >= first && index <= last
       : (row) => !view || (row.at >= view.from && row.at <= view.to);
-    const visibleLocal = (fields) => rows.some((row, index) => inWindow(row, index) && fields.some(([key]) => numeric(row[key])));
-    const visibleReferences = new Set(comparisons.filter(({rows}) =>
-      rows.some((row, index) => inWindow(row, index) && hasReferenceValue(row))).map(({source}) => source));
+    const inView = new Set(plotted.filter(({rows, fields}) => rows.some((row, index) =>
+      inWindow(row, index) && fields.some(([key]) => numeric(row[key])))).map(({source}) => source));
     for (const {source, loaded, failed} of selectedReferences) {
-      sourceStatus(source, availability({loaded, failed, visible: visibleReferences.has(source)}));
+      sourceStatus(source, availability({loaded, failed, visible: inView.has(source)}));
     }
-    const garageInWindow = visibleLocal(garageFields);
-    const visible = [visibleLocal(plottedFields) && stationName, garageInWindow && garageSource.name,
-      visibleReferences.size > 0 && "Reference history"].filter(Boolean);
+    const garageInWindow = inView.has(garageSource);
+    const visible = [inView.has(stationSource) && stationName, garageInWindow && garageSource.name,
+      comparisons.some(({source}) => inView.has(source)) && "Reference history"].filter(Boolean);
     const subtitle = `${visible.join(" + ") || "No readings in this window"} · Mountain Time`;
-    const garageMessage = garageActive() && !localFeed?.loading
+    const garageMessage = garage && !localFeed?.loading
       ? availability({loaded: localLoaded, failed: localFeed?.failed, visible: garageInWindow})
       : "";
     sourceStatus(garageSource, garageMessage);
@@ -736,14 +744,14 @@ function renderChart() {
     return visible.length > 0;
   }
   const description = $("chart-description");
-  const showTimeline = detail && localHistoryActive();
-  $("timeline-controls").hidden = seasonal || (!showTimeline && !localHasData && !referenceHasData);
-  if (!showTimeline && !localHasData && !referenceHasData) {
+  const hasChart = Boolean(dated || plotted.length);
+  $("timeline-controls").hidden = seasonal || !hasChart;
+  if (!hasChart) {
     describeCoverage();
     const loading = historyFeed?.loading || selectedReferences.some((reference) => reference.loading);
     const selectionPrompt = hasReferenceOptions
       ? "Choose observations or\nreference history to display." : `Show ${stationName} to display history.`;
-    const emptyMessage = !localHistoryActive() && !showReferences ? selectionPrompt
+    const emptyMessage = !local && !showReferences ? selectionPrompt
       : loading ? "Loading history…"
       : `No ${label.toLowerCase()} observations in this period.`;
     timelineDomain = null;
@@ -759,11 +767,13 @@ function renderChart() {
     description.hidden = true;
     return;
   }
-  const unit = units()[state.metric];
+  const unit = units()[metric];
+  const digits = (isRain || metric === "pressure") && state.units === "us" ? 2 : 1;
   const seriesMeta = new Map();
-  const makeSeries = (name, key, {color, pattern}, dataRows = rows) => {
+  const makeSeries = ({source, rows: dataRows, name: sourceName}, [key, suffix]) => {
+    const {color, pattern} = source;
+    const name = `${sourceName} · ${suffix}`;
     seriesMeta.set(name, {rows: dataRows, key});
-    const line = state.metric !== "rain";
     const low = key.endsWith("temperature_min_c");
     const gust = key === "wind_gust_m_s";
     const secondary = low || gust;
@@ -772,9 +782,9 @@ function renderChart() {
     let hasIsolatedPoints = false;
     const data = dataRows.map((row, index) => {
       const value = [seasonal ? index : row.at, convert(row[key])];
-      if (!line && seasonal && numeric(value[1]) && row.coverage[key] < row.expectedDays)
+      if (isRain && seasonal && numeric(value[1]) && row.coverage[key] < row.expectedDays)
         return {value, itemStyle: partialBarStyle};
-      if (line && !seasonal && numeric(value[1]) &&
+      if (!isRain && !seasonal && numeric(value[1]) &&
           !numeric(dataRows[index - 1]?.[key]) && !numeric(dataRows[index + 1]?.[key])) {
         hasIsolatedPoints = true;
         return {value, symbol: marker};
@@ -783,7 +793,7 @@ function renderChart() {
     });
     return {
       name,
-      type: line ? "line" : "bar",
+      type: isRain ? "bar" : "line",
       showSymbol: seasonal || hasIsolatedPoints,
       symbol: seasonal ? marker : "none",
       symbolSize: 4,
@@ -795,27 +805,20 @@ function renderChart() {
     };
   };
   // Color and dash pattern identify the source. Stroke weight and markers distinguish highs and lows.
-  const series = plottedFields.map(([key, suffix]) => makeSeries(`${stationName} · ${suffix}`, key, stationSource));
-  for (const [key, suffix] of garageFields) series.push(makeSeries(`${garageSource.name} · ${suffix}`, key, garageSource));
-  for (const {source, rows} of comparisons) {
-    for (const [key, suffix] of measurementFields) {
-      if (!rows.some((row) => numeric(row[key]))) continue;
-      series.push(makeSeries(`${source.name} · ${suffix}`, key, source, rows));
-    }
-  }
+  const series = plotted.flatMap((group) => group.fields.map((field) => makeSeries(group, field)));
   if (comparisons.length && stationHasData && !seasonal && numeric(history?.recordStartedAt)) {
     series[0].markLine = {
       symbol: "none", lineStyle: {color: stationSource.color, type: "dashed"},
-      data: [{xAxis: history.recordStartedAt, name: state.mode === "sample" ? "Sample station begins" : history.deployment?.phase === "production" && currentFeed.data?.outdoor.verified ? "Verified WS90 begins" : "Local pilot begins"}],
+      data: [{xAxis: history.recordStartedAt, name: sample ? "Sample station begins" : history.deployment?.phase === "production" && currentFeed.data?.outdoor.verified ? "Verified WS90 begins" : "Local pilot begins"}],
       label: {formatter: "{b}", color: stationSource.color, position: "insideEndTop"},
     };
   }
   // The sample chart has only the recent and summary snapshots.
   const oldestHourly = cadence === "recent" && history && !numeric(detailStart()) ? Math.max(
     Math.floor((history.recordStartedAt - 1) / HOUR) * HOUR,
-    Math.floor(history.throughTime / HOUR) * HOUR - 30 * DAY,
+    hourlyStart(history.throughTime),
   ) : Infinity;
-  const oldestDetail = state.period === "day" ? detailStart() : Infinity;
+  const oldestDetail = period === "day" ? detailStart() : Infinity;
   const first = Math.min(endpoints[0]?.at ?? Infinity, oldestHourly, oldestDetail, state.viewport?.from ?? Infinity);
   timelineDomain = seasonal ? {seasonal: true} : {...timeDomain(first, end, days), cadence};
   const view = seasonal ? null : currentWindow();
@@ -829,12 +832,11 @@ function renderChart() {
     $("timeline-earlier").disabled = view.from <= timelineDomain.start;
     $("timeline-later").disabled = view.to >= timelineDomain.end;
   };
-  if (seasonal) describeCoverage();
-  else renderWindow(view);
+  renderWindow(view);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const seasonLabel = (row) => {
     if (comparisons.length) return row.label;
-    const days = plottedFields.map(([key]) => row.coverage[key] ?? 0);
+    const days = station.fields.map(([key]) => row.coverage[key] ?? 0);
     const status = days.every((count) => count === 0) ? "\n(no data)"
       : days.some((count) => count < row.expectedDays) ? "\n(partial)" : "";
     return row.label + status;
@@ -881,8 +883,8 @@ function renderChart() {
           return `${title}<br>` + ordered.map((entry) => {
             const meta = seriesMeta.get(entry.seriesName);
             const row = meta.rows[entry.dataIndex];
-            const value = state.metric === "rain" && row?.precipitation_trace ? "Trace" : numeric(entry.value[1])
-              ? entry.value[1].toFixed(["rain", "pressure"].includes(state.metric) && state.units === "us" ? 2 : 1) + " " + unit : "Missing";
+            const value = isRain && row?.precipitation_trace ? "Trace" : numeric(entry.value[1])
+              ? entry.value[1].toFixed(digits) + " " + unit : "Missing";
             const name = window.echarts.format.encodeHTML(entry.seriesName);
             const reading = `${entry.marker}${name}: ${value}`;
             if (seasonal) {
@@ -894,7 +896,7 @@ function renderChart() {
             return reading + (row?.field_sources?.[meta.key] === "rcc-acis" ? " · RCC-ACIS supplemental report" : "");
           }).join("<br>");
         },
-        axisPointer: { type: state.metric === "rain" ? "shadow" : "line" },
+        axisPointer: { type: isRain ? "shadow" : "line" },
       },
       xAxis: {
         type: seasonal ? "category" : "time",
@@ -913,11 +915,9 @@ function renderChart() {
       },
       yAxis: {
         type: "value",
-        scale: ["temperature", "pressure"].includes(state.metric),
-        min: ["rain", "wind", "humidity", "solar"].includes(state.metric)
-          ? 0
-          : undefined,
-        max: state.metric === "humidity" ? 100 : undefined,
+        scale,
+        min: scale ? undefined : 0,
+        max: metric === "humidity" ? 100 : undefined,
         name: unit,
         nameTextStyle: { color: "#a1b0ab" },
         splitLine: { lineStyle: { color: "#283632", type: "dashed" } },
@@ -961,19 +961,19 @@ function renderChart() {
     chartUpdate,
   );
   const notes = [];
-  if (seasonal && state.metric === "temperature") notes.push("Highs and lows are averages of the reported daily highs and lows.");
-  if (seasonal && state.metric === "rain") notes.push("Striped bars show precipitation totals for periods with incomplete data coverage.");
+  if (seasonal && temperature) notes.push("Highs and lows are averages of the reported daily highs and lows.");
+  if (seasonal && isRain) notes.push("Striped bars show precipitation totals for periods with incomplete data coverage.");
   if (seasonal) notes.push("Data coverage counts days with a reported value, including zero, out of the full period.");
-  if (state.metric === "rain" && referenceHasData)
+  if (isRain && referenceHasData)
     notes.push("Reference precipitation can include melted snow.");
-  if (state.metric === "pressure") notes.push(state.mode === "sample" ? "Synthetic pressure readings."
+  if (metric === "pressure") notes.push(sample ? "Synthetic pressure readings."
     : "The GW3000 measures station pressure. WeeWX calculates sea-level pressure and the altimeter setting.");
-  if (state.metric === "solar") notes.push("Solar averages include nighttime readings.");
+  if (metric === "solar") notes.push("Solar averages include nighttime readings.");
   description.textContent = notes.join(" ");
   description.hidden = !notes.length;
-  const sources = [stationHasData && stationName, garageFields.length && garageSource.name,
+  const sources = [stationHasData && stationName, garageGroup.fields.length && garageSource.name,
     referenceHasData && "selected references"].filter(Boolean).join(", ");
-  const measurement = state.metric === "temperature" && !recent
+  const measurement = temperatureSummary
     ? seasonal ? "average daily temperature highs and lows" : "temperature highs and lows"
     : label.toLowerCase();
   $("chart").setAttribute("aria-label", sources ? `${resolution} ${measurement} chart for ${sources}`
@@ -1068,14 +1068,6 @@ async function loadReference(source, cadence, options = {maxAge: Infinity}) {
   const changed = await refreshFeed(entry, new URL(path, settings.reference_feed), (data) => validReference(data, key, cadence), options);
   if (changed && source.selected && cadence === chartCadence() && supportsMetric(source, cadence)) renderChart();
 }
-for (const [input, key] of [[stationInput, "showStation"], [garageInput, "showGarage"]]) {
-  input.addEventListener("change", () => {
-    state[key] = input.checked;
-    if (seasonalPeriods.includes(state.period)) state.viewport = null;
-    renderChart();
-    syncChartLink();
-  });
-}
 function openReference(source) {
   const preset = referencePreset(source);
   if (preset && !supportsMetric(source, chartCadence())) {
@@ -1088,16 +1080,16 @@ function openReference(source) {
   renderChart();
   syncChartLink();
 }
-for (const source of references) {
+for (const source of [stationSource, garageSource, ...references]) {
   const {input, open} = source;
   input.addEventListener("change", () => {
-    if (seasonalPeriods.includes(state.period)) state.viewport = null;
+    if (state.seasonal) state.viewport = null;
     source.selected = input.checked;
-    if (source.selected) return openReference(source);
+    if (open && source.selected) return openReference(source);
     renderChart();
     syncChartLink();
   });
-  open.addEventListener("click", () => {
+  open?.addEventListener("click", () => {
     input.focus({preventScroll: true});
     openReference(source);
   });
@@ -1157,7 +1149,7 @@ setInterval(() => {
   for (const source of references)
     if (source.selected && supportsMetric(source, cadence))
       loadReference(source, cadence, {maxAge});
-}, 300000);
+}, archiveStep);
 restoreChartLink();
 loadMode();
 if (location.hash === "#history") activateChart();

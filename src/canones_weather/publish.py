@@ -16,8 +16,9 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from canones_weather import station
 from canones_weather.jsonio import load_snapshot, write_json
-from canones_weather.station import HISTORY_FILES, HISTORY_RETENTION_DAYS, instant, load_station, validate_live_feed
+from canones_weather.station import HISTORY_FILES, instant, load_station, validate_live_feed
 
 log = logging.getLogger(__name__)
 EXPIRED_DETAIL = b'{"expired":true}'
@@ -92,11 +93,12 @@ def merge_history(previous, incoming, first):
     blanks = dict.fromkeys(key for row in rows.values() for key in row if key != "at")
     if cadence in ("recent", "hourly"):
         recent = cadence == "recent"
-        step = timedelta(minutes=5) if recent else timedelta(hours=1)
-        cutoff = through - timedelta(days=1 if recent else 30) + (step if recent else timedelta())
-        rows = {stamp: row for stamp, row in rows.items() if stamp >= cutoff}
-        stamp = min(rows, default=through + step)
+        step = timedelta(seconds=station.ARCHIVE_INTERVAL) if recent else timedelta(hours=1)
+        # Recent rows mark interval ends, hourly rows mark interval starts.
         stop = through + step if recent else through
+        cutoff = stop - timedelta(days=1 if recent else station.HOURLY_HISTORY_DAYS)
+        rows = {stamp: row for stamp, row in rows.items() if stamp >= cutoff}
+        stamp = min(rows, default=stop)
         while stamp < stop:
             rows.setdefault(stamp, {"at": stamp.isoformat().replace("+00:00", "Z"), **blanks})
             stamp += step
@@ -197,7 +199,9 @@ def publish(config, *, state_dir):
         observed_at = instant(current["observed_at"])
         first = instant(current.get("generation_started_at", histories[HISTORY_FILES["daily"]]["record_started_at"]))
         detail_prefix = "history/detail/"
-        cutoff = (observed_at.astimezone(timezone.utc) - timedelta(days=HISTORY_RETENTION_DAYS)).date().isoformat()
+        cutoff = (
+            observed_at.astimezone(timezone.utc).date() - timedelta(days=station.HISTORY_RETENTION_DAYS)
+        ).isoformat()
         try:
             receipts = json.loads(receipt.read_bytes())
         except (FileNotFoundError, ValueError):
