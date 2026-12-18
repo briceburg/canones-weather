@@ -1,5 +1,7 @@
 import json
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 import weewx
@@ -7,10 +9,27 @@ import weewx.manager
 import weewx.schemas.wview_extended
 from weeutil.weeutil import startOfDay
 
-from canones_weather.export import export
+from canones_weather.export import documents, export
+
+ZONE = ZoneInfo("America/Denver")
 
 
-def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path):
+@pytest.fixture
+def manager(tmp_path, monkeypatch):
+    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", ZONE.key)
+            time.tzset()
+            with weewx.manager.DaySummaryManager.open_with_create(
+                database, schema=weewx.schemas.wview_extended.schema
+            ) as archive:
+                yield archive
+    finally:
+        time.tzset()
+
+
+def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path, manager):
     today = startOfDay(1794626100)
     yesterday = startOfDay(today - 1)
     records = [
@@ -18,17 +37,12 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
         {"dateTime": yesterday + 36600, "outTemp": 86.0, "rain": 0.2, "windGust": 10.0, "radiation": 300.0},
         {"dateTime": today + 300, "outTemp": None, "rain": None, "windGust": None, "radiation": None},
     ]
-    records[0]["pressure"] = 23.25
-    records[0]["extraTemp1"] = 41.0
+    records[0].update(pressure=23.25, extraTemp1=41.0)
     records[1]["extraTemp1"] = 50.0
     for record in records:
         record.update(usUnits=weewx.US, interval=5, outHumidity=40.0, windSpeed=3.0)
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
-        manager.addRecord(records)
-        export(manager, records[-1], tmp_path / "public")
+    manager.addRecord(records)
+    export(manager, records[-1], tmp_path / "public")
     current = json.loads((tmp_path / "public/current.json").read_text())
     history = {
         cadence: json.loads((tmp_path / "public/history" / f"{cadence}.json").read_text())
@@ -48,9 +62,11 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
     day = history["daily"]["rows"][0]
     assert day["garage_temperature_min_c"] == pytest.approx(5.0)
     assert day["garage_temperature_max_c"] == pytest.approx(10.0)
-    assert day["temperature_c"] == pytest.approx(25.0)
-    assert day["temperature_min_c"] == pytest.approx(20.0)
-    assert day["temperature_max_c"] == pytest.approx(30.0)
+    hour = next(row for row in history["hourly"]["rows"] if row["temperature_c"] is not None)
+    for row in (hour, day):
+        assert row["temperature_c"] == pytest.approx(25.0)
+        assert row["temperature_min_c"] == pytest.approx(20.0)
+        assert row["temperature_max_c"] == pytest.approx(30.0)
     assert day["rain_mm"] == pytest.approx(7.62)
     assert day["solar_w_m2"] == pytest.approx(200.0)
     # US archive pressure is measured in inHg. Earlier rows can lack both reductions.
@@ -60,10 +76,6 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
     assert day["wind_gust_m_s"] == pytest.approx(4.4704)
     assert any(row["temperature_c"] is None and row["rain_mm"] is None for row in history["hourly"]["rows"])
 
-    hour = next(row for row in history["hourly"]["rows"] if row["temperature_c"] is not None)
-    assert hour["temperature_c"] == pytest.approx(25.0)
-    assert hour["temperature_min_c"] == pytest.approx(20.0)
-    assert hour["temperature_max_c"] == pytest.approx(30.0)
     recent = [row for row in history["recent"]["rows"] if row["temperature_c"] is not None]
     assert [row["garage_temperature_c"] for row in recent] == [5.0, 10.0]
     assert history["recent"]["rows"][-1]["garage_temperature_c"] is None
@@ -72,14 +84,22 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
     assert history["recent"]["rows"][-1]["at"] == history["recent"]["through"] == current["observed_at"]
 
 
-def test_first_boundary_observation_survives_hourly_and_dst_daily_summaries(tmp_path, monkeypatch):
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
+def test_pressure_trend_spans_three_elapsed_hours_at_fall_back(manager):
+    end = int(datetime(2026, 11, 1, 3, tzinfo=ZONE).timestamp())
+    records = [
+        dict(dateTime=end - hours * 3600, usUnits=weewx.METRICWX, interval=5, pressure=pressure)
+        for hours, pressure in [(4, 780), (3, 783), (2, 784), (1, 785), (0, 786)]
+    ]
+    manager.addRecord(records)
+    current, history = documents(manager, records[-1])
+    assert current["pressure"]["station_change_3h_hpa"] == 3
+    assert [row["station_pressure_hpa"] for row in history["hourly"]["rows"]] == [780, 783, 784, 785, 786]
 
-    zone = ZoneInfo("America/Denver")
-    midnight = int(datetime(2026, 3, 8, tzinfo=zone).timestamp())
-    next_midnight = int(datetime(2026, 3, 9, tzinfo=zone).timestamp())
-    end = int(datetime(2026, 3, 10, tzinfo=zone).timestamp())
+
+def test_first_boundary_observation_survives_hourly_and_dst_daily_summaries(manager):
+    midnight = int(datetime(2026, 3, 8, tzinfo=ZONE).timestamp())
+    next_midnight = int(datetime(2026, 3, 9, tzinfo=ZONE).timestamp())
+    end = int(datetime(2026, 3, 10, tzinfo=ZONE).timestamp())
     records = [
         {"dateTime": midnight, "outTemp": 10.0},
         {"dateTime": midnight + 300, "outTemp": 20.0},
@@ -88,23 +108,11 @@ def test_first_boundary_observation_survives_hourly_and_dst_daily_summaries(tmp_
     ]
     for record in records:
         record.update(usUnits=weewx.METRICWX, interval=5, rain=None)
-    try:
-        with monkeypatch.context() as patch:
-            patch.setenv("TZ", str(zone))
-            time.tzset()
-            database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-            with weewx.manager.DaySummaryManager.open_with_create(
-                database, schema=weewx.schemas.wview_extended.schema
-            ) as manager:
-                manager.addRecord(records)
-                export(manager, records[-1], tmp_path / "public")
-    finally:
-        time.tzset()
-    hourly = json.loads((tmp_path / "public/history/hourly.json").read_text())
-    daily = json.loads((tmp_path / "public/history/daily.json").read_text())
-    assert hourly["rows"][0]["temperature_c"] == 10.0
-    assert daily["through"] == "2026-03-10T06:00:00Z"
-    days = daily["rows"]
+    manager.addRecord(records)
+    _, history = documents(manager, records[-1])
+    assert history["hourly"]["rows"][0]["temperature_c"] == 10.0
+    assert history["daily"]["through"] == "2026-03-10T06:00:00Z"
+    days = history["daily"]["rows"]
     assert [row["temperature_c"] for row in days] == [10.0, 25.0, None]
     assert next_midnight - midnight == 23 * 3600
     assert days[1]["at"] == "2026-03-08T07:00:00Z"
@@ -112,7 +120,7 @@ def test_first_boundary_observation_survives_hourly_and_dst_daily_summaries(tmp_
     assert all(row["rain_mm"] is None for row in days)
 
 
-def test_daily_counter_uses_last_value_preserves_gaps_and_resets_at_midnight(tmp_path):
+def test_daily_counter_uses_last_value_preserves_gaps_and_resets_at_midnight(manager):
     import weewx.accum
     from weeutil.weeutil import TimeSpan
 
@@ -122,24 +130,14 @@ def test_daily_counter_uses_last_value_preserves_gaps_and_resets_at_midnight(tmp
         accumulator.addRecord({"dateTime": today + offset, "usUnits": weewx.US, "dayRain": counter, "rain": None})
     record = {**accumulator.getRecord(), "interval": 5}
     assert record["dayRain"] == 0.15  # Cumulative counter: last, not average or sum.
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
+    for offset, counter, expected, source in [
+        (300, record["dayRain"], 3.81, "ws90_daily_counter"),
+        (86400, 0.40, 0.0, "local_midnight_reset"),
+        (86700, 0.02, 0.508, "ws90_daily_counter"),
+    ]:
+        record.update(dateTime=today + offset, dayRain=counter)
         manager.addRecord(record)
-        export(manager, record, tmp_path / "public")
-        current = json.loads((tmp_path / "public/current.json").read_text())["outdoor"]
-        recent = json.loads((tmp_path / "public/history/recent.json").read_text())
-        assert current["rain_today_mm"] == pytest.approx(3.81)
-        assert current["rain_today_source"] == "ws90_daily_counter"
-        assert recent["rows"][0]["rain_mm"] is None
-        for stamp, counter, expected, source in [
-            (today + 86400, 0.40, 0.0, "local_midnight_reset"),
-            (today + 86700, 0.02, 0.508, "ws90_daily_counter"),
-        ]:
-            record = {"dateTime": stamp, "usUnits": weewx.US, "interval": 5, "rain": None, "dayRain": counter}
-            manager.addRecord(record)
-            export(manager, record, tmp_path / "public")
-            current = json.loads((tmp_path / "public/current.json").read_text())["outdoor"]
-            assert current["rain_today_mm"] == pytest.approx(expected)
-            assert current["rain_today_source"] == source
+        current, history = documents(manager, record)
+        assert current["outdoor"]["rain_today_mm"] == pytest.approx(expected)
+        assert current["outdoor"]["rain_today_source"] == source
+        assert history["recent"]["rows"][-1]["rain_mm"] is None

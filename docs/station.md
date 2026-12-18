@@ -29,31 +29,10 @@ for each snapshot's cadence.
 
 ## Satellite backhaul
 
-Allow **64 kbit/s of sustained available throughput in each direction** for
-the WS90 and Garage WN31 at the five-minute publishing cadence. Size for the
-heaviest scheduled publish, when the recent feed, almost a full UTC day of
-detail, the hourly feed, and the daily history can all change in the same
-cycle. The publisher downloads prior objects before it merges and uploads
-them, so budget for both directions.
-
-| Additional temperature-only channels | Estimated peak gzip payload per direction after ten years | Recommended available throughput per direction |
-| --- | ---: | ---: |
-| 0 | 250 kB | 64 kbit/s |
-| 4 | 420 kB | 128 kbit/s |
-| 10 | 680 kB | 256 kbit/s |
-
-For planning, use `250 + 43 × added channels` kB per direction. This
-extrapolates measured gzip sizes to a full 30-day hourly window, about 3,650
-daily rows, and two full five-minute windows. The per-channel estimate adds
-one temperature in each five-minute record and average, minimum, and maximum
-in each summary. Use measured sizes for sensors that publish more fields.
-The payload-only floor for a five-minute slot is
-`8 × (download kB + upload kB) / 300` kbit/s when the transfers are serial
-and the rates are symmetric. The recommendations leave most of the slot
-available for request latency, retries, and variation. They use available
-throughput at the Pi after other traffic, regardless of the plan's advertised
-speed. First-time uploads, conversion of plain objects, and recovery after
-an outage can take longer than one slot.
+Budget **64 kbit/s of available throughput in each direction** for the
+five-minute publisher. It reads previous objects before uploading changes.
+Measure peak traffic at local midnight when all history tiers can change.
+Allow extra time for initial uploads and outage recovery.
 
 ## Sensor mapping
 
