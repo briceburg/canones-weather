@@ -212,6 +212,11 @@ For recent New Mexico coverage, compare Valles Caldera separately. Same-station
 ACIS airport data can be earlier than GHCN. Verify reporting days, units and
 flags before supplementing missing records, and never replace rejected values.
 
+The hourly refresh workflow independently checks successful scheduled freshness
+runs. It warns after 9 hours without an hourly check or 36 hours without a daily
+check. Manual runs do not reset these timers. If GitHub stops scheduling both
+workflows, detection requires an external monitor.
+
 GitHub can disable public-repository schedules after 60 days without repository
 activity. Watch workflow results and configure GitHub failure notifications;
 manual dispatch is available after re-enabling a disabled schedule. Do not create
