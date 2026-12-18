@@ -39,7 +39,6 @@ log_failure = True
         rain = prefer_hardware
         barometer = software, archive
         altimeter = software, archive
-        dewpoint = software, archive
     [[Delta]]
         [[[rain]]]
             input = p_rainyear
@@ -71,21 +70,6 @@ log_failure = True
     output_root = {{ weather_state_root }}/public
     recovery_boundary = /var/lib/canones-weather-publisher/recovery-boundary.json
 
-[StdRESTful]
-    stale = 300
-    [[Wunderground]]
-        enable = {{ weather_wu }}
-{% if weather_wu %}
-        station = {{ lookup('env', 'WEATHER_WU_ID') }}
-        password = {{ lookup('env', 'WEATHER_WU_KEY') }}
-{% endif %}
-    [[CWOP]]
-        enable = {{ weather_cwop }}
-{% if weather_cwop %}
-        station = {{ lookup('env', 'WEATHER_CWOP_ID') }}
-        passcode = {{ lookup('env', 'WEATHER_CWOP_PASSCODE', default='-1') }}
-{% endif %}
-
 [Engine]
     [[Services]]
         prep_services = ,
@@ -93,7 +77,7 @@ log_failure = True
         process_services = weewx.engine.StdConvert, weewx.engine.StdCalibrate, weewx.engine.StdQC, weewx.wxservices.StdWXCalculate
         xtype_services = weewx.wxxtypes.StdWXXTypes, weewx.wxxtypes.StdPressureCooker, weewx.wxxtypes.StdRainRater, weewx.wxxtypes.StdDelta
         archive_services = weewx.engine.StdArchive
-        restful_services = canones_weather.networks.Wunderground, canones_weather.networks.CWOP
+        restful_services = ,
         report_services = canones_weather.export.JSONReport
 
 [Logging]

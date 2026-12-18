@@ -8,19 +8,13 @@
 | Outdoor array | Ecowitt WS90 |
 | Gateway | GW3000, second-story room, Ethernet; address configured locally |
 | WS90 mounting | Pole in a semi-open area, 17 ft (5.18 m) above ground |
-| Ground elevation | About 7,044 ft (2,147 m) at the station coordinates |
+| Ground elevation | [USGS estimate](https://epqs.nationalmap.gov/v1/json?x=-106.445310&y=36.149844&units=Meters&wkid=4326) of 2,147.07 m (7,044 ft) |
 | GW3000 barometer | Approximately level with the WS90, about 7,061 ft (2,152 m) above sea level |
 | Collector host | Raspberry Pi shared with radio-pad |
 
-Report wind at its measured mounting height and exposure; do not apply an
-assumed height correction. The [USGS terrain estimate](https://epqs.nationalmap.gov/v1/json?x=-106.445310&y=36.149844&units=Meters&wkid=4326)
-is 2,147.07 m. A ground-level device reported 2,144 m. Steep terrain makes
-the estimate sensitive to horizontal position. Neither value is surveyed.
-
-Use ground elevation for station registration where requested. WeeWX adds
-the estimated GW3000 offset of 17 ft to ground elevation for pressure
-calculations. The offset describes the barometer relative to the ground at
-the station coordinates, regardless of the ground level at the house.
+Report wind at the measured height without correction. WeeWX adds the
+barometer’s estimated 17 ft offset to ground elevation for pressure calculations.
+Steep terrain makes the ground estimate sensitive to GPS position.
 
 ## Collection requirements
 
@@ -100,14 +94,3 @@ After activation, verify CWOP/MADIS station lookup and quality-control results,
 and add the assigned public station links to this document. Follow
 [publishing and discovery](publishing.md) for contribution and indexing details;
 CWOP distribution is separate from enrollment in GHCN-Daily.
-
-### Comparison sensors
-
-Keep a shaded, ventilated exterior WN31 on a separate auxiliary channel from
-Garage. Compare concurrent readings across sun, overnight cooling and wind
-conditions. Keep WS90 as the primary outdoor source. The WS90 measures wind
-ultrasonically and rain with a piezoelectric sensor. A level WH40H can provide
-independent tipping-bucket totals. Record exposure, maintenance, outages,
-resets, rates and totals across several storms before adjusting any gains.
-Keep the two rain series separate and retain the WS90 piezo mapping for
-submissions. See [rain validation](https://github.com/briceburg/canones-weather/issues/7).

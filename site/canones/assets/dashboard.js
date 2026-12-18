@@ -215,6 +215,7 @@ const pressureTypes = {
   station: {label: "Station pressure", field: "station_pressure_hpa"},
   altimeter: {label: "Altimeter setting", field: "altimeter_hpa"},
 };
+const optionalFields = [...garageFields, ...Object.values(pressureTypes).map(({field}) => field)];
 const units = () => ({
   pressure: state.units === "us" ? "inHg" : "hPa",
   temperature: state.units === "us" ? "°F" : "°C",
@@ -301,7 +302,7 @@ function validHistory(data, cadence) {
 function validateHistoryFields(row, summary) {
   for (const field of summary ? summaryFields : detailFields)
     if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
-  for (const field of [...garageFields, ...Object.values(pressureTypes).map(({field}) => field)])
+  for (const field of optionalFields)
     if (row[field] != null && !numeric(row[field])) throw new Error("History contains an invalid value.");
 }
 function archivePhase() {
@@ -961,7 +962,7 @@ function renderChart() {
   if (state.metric === "rain" && referenceHasData)
     notes.push("Reference precipitation can include melted snow.");
   if (state.metric === "pressure") notes.push(state.mode === "sample" ? "Synthetic pressure readings."
-    : "The GW3000 measures station pressure. WeeWX calculates sea-level pressure using outdoor temperature and elevation, and the altimeter setting using elevation.");
+    : "The GW3000 measures station pressure. WeeWX calculates sea-level pressure and the altimeter setting.");
   if (state.metric === "solar") notes.push("Solar averages include nighttime readings.");
   description.textContent = notes.join(" ");
   description.hidden = !notes.length;
