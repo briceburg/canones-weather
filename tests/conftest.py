@@ -1,10 +1,13 @@
-"""Shared fixtures for publishing to an isolated object store."""
+"""Shared fixtures for isolated station archives and publishing."""
 
+import time
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
+import weewx.manager
+import weewx.schemas.wview_extended
 from botocore.exceptions import ClientError
 
 
@@ -41,3 +44,27 @@ def object_store(monkeypatch):
     )
     monkeypatch.setattr("canones_weather.publish.publishing_client", lambda _: client)
     return client, objects, uploaded
+
+
+@pytest.fixture
+def station_timezone(monkeypatch):
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", "America/Denver")
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+@pytest.fixture
+def database(tmp_path):
+    return {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
+
+
+@pytest.fixture
+def open_archive(station_timezone):
+    def create(database):
+        return weewx.manager.DaySummaryManager.open_with_create(database, schema=weewx.schemas.wview_extended.schema)
+
+    return create

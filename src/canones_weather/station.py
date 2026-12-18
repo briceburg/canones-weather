@@ -7,7 +7,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 METADATA_PATH = Path(__file__).with_name("station.json")
+ARCHIVE_INTERVAL = 300  # seconds
 HISTORY_RETENTION_DAYS = 90
+HISTORY_RETENTION_SECONDS = HISTORY_RETENTION_DAYS * 86400
 HISTORY_FILES = {cadence: f"history/{cadence}.json" for cadence in ("daily", "hourly", "recent")}
 
 

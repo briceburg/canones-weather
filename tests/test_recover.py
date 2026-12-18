@@ -2,7 +2,6 @@ import csv
 import gzip
 import io
 import json
-import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,7 +9,6 @@ import pytest
 import weedb
 import weewx
 import weewx.manager
-import weewx.schemas.wview_extended
 import weewx.xtypes
 from configobj import ConfigObj
 from weeutil.weeutil import TimeSpan
@@ -22,13 +20,7 @@ ZONE = ZoneInfo("America/Denver")
 START = int(datetime(2026, 11, 21, 12, tzinfo=ZONE).timestamp())
 
 
-@pytest.fixture(autouse=True)
-def station_timezone(monkeypatch):
-    with monkeypatch.context() as patch:
-        patch.setenv("TZ", ZONE.key)
-        time.tzset()
-        yield
-    time.tzset()
+pytestmark = pytest.mark.usefixtures("station_timezone")
 
 
 def sd_file(rows, *, auxiliary=False):
@@ -57,12 +49,9 @@ def record(stamp, temperature=3):
     return {"dateTime": stamp, "interval": 5, "usUnits": weewx.METRICWX, "outTemp": temperature, "rain": 0}
 
 
-def test_recovery_preserves_existing_rows_units_and_atomic_provenance(tmp_path):
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
+def test_recovery_preserves_existing_rows_units_and_atomic_provenance(database, open_archive):
     body = sd_file([(START, {"Wind(mph)": "invalid"}), (START + 300, {}), (START + 600, {"Outdoor Humidity(%)": "--"})])
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as collector:
+    with open_archive(database) as collector:
         collector.addRecord([record(START), record(START + 1200)])
     with recover.RecoveryManager.open(database) as manager:
         original = manager.getRecord(START)
@@ -121,16 +110,13 @@ def test_recovery_leaves_ambiguous_timestamps_missing():
         list(recover.sd_records("202611A.csv", body.replace(b"Wind(mph)", b"Wind(furlongs/day)"), ZONE, missing))
 
 
-def test_export_reuses_closed_tiers_until_recovery_changes_them(tmp_path):
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
+def test_export_reuses_closed_tiers_until_recovery_changes_them(tmp_path, database, open_archive):
     root = tmp_path / "public"
     daily = root / "history/daily.json"
     hourly = root / "history/hourly.json"
     cache = ExportCache()
     latest = record(START + 86400 + 600)
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as collector:
+    with open_archive(database) as collector:
         preceding = record(latest["dateTime"] - 300)
         collector.addRecord([record(START + 300), preceding])
         export(collector, preceding, root, cache=cache)
@@ -152,18 +138,12 @@ def test_export_reuses_closed_tiers_until_recovery_changes_them(tmp_path):
         assert previous["rows"][0]["temperature_c"] == 3
 
 
-def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, monkeypatch):
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
-        manager.addRecord([record(START), record(START + 1200)])
-        export(manager, record(START + 1200), tmp_path / "public")
-    config = ConfigObj(
+def recovery_config(root, database, output, **options):
+    return ConfigObj(
         {
-            "WEEWX_ROOT": str(tmp_path),
+            "WEEWX_ROOT": str(root),
             "EcowittHttp": {"ip_address": "gateway.example"},
-            "CanonesJSON": {"output_root": str(tmp_path / "public")},
+            "CanonesJSON": {"output_root": str(output), **options},
             "DataBindings": {
                 "wx_binding": {
                     "database": "archive_sqlite",
@@ -171,10 +151,17 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
                     "manager": "weewx.manager.DaySummaryManager",
                 }
             },
-            "Databases": {"archive_sqlite": {"database_name": "archive.sdb", "database_type": "SQLite"}},
-            "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite", "SQLITE_ROOT": str(tmp_path)}},
+            "Databases": {"archive_sqlite": {"database_name": database["database_name"], "database_type": "SQLite"}},
+            "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite"}},
         }
     )
+
+
+def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, monkeypatch, database, open_archive):
+    with open_archive(database) as manager:
+        manager.addRecord([record(START), record(START + 1200)])
+        export(manager, record(START + 1200), tmp_path / "public")
+    config = recovery_config(tmp_path, database, tmp_path / "public")
     bodies = {
         "202611A.csv": sd_file([(START, {})]),
         "202611Allsensors_B.csv": sd_file([(START + 305, {}), (START + 600, {})], auxiliary=True),
@@ -227,12 +214,10 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
         )
 
 
-def test_offline_replay_masks_an_interval_without_writing_archive(tmp_path):
+def test_offline_replay_masks_an_interval_without_writing_archive(tmp_path, open_archive):
     archive = tmp_path / "backup.sdb"
     database = {"driver": "weedb.sqlite", "database_name": str(archive)}
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
+    with open_archive(database) as manager:
         manager.addRecord([record(START + step * 300) for step in range(4)])
     files = {
         "202611A.csv": sd_file([(START + 360, {})]),
@@ -266,11 +251,8 @@ def test_offline_replay_masks_an_interval_without_writing_archive(tmp_path):
     assert archive.read_bytes() == before
 
 
-def test_rain_audit_reports_window_bounds_without_assigning_intervals(tmp_path):
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    with weewx.manager.DaySummaryManager.open_with_create(
-        database, schema=weewx.schemas.wview_extended.schema
-    ) as manager:
+def test_rain_audit_reports_window_bounds_without_assigning_intervals(tmp_path, database, open_archive):
+    with open_archive(database) as manager:
         manager.addRecord([record(START), record(START + 300), record(START + 600) | {"rain": 0.254}])
     counter = "Piezo Yearly Rain(in)"
     path = tmp_path / "202611A.csv"
@@ -308,14 +290,12 @@ def test_rain_audit_reports_window_bounds_without_assigning_intervals(tmp_path):
     assert ambiguous["rain_audit"]["sd_upper_mm"] == 0.254
 
 
-def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, object_store):
+def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, object_store, open_archive):
     from canones_weather.publish import publish
 
     def make_archive(name, start, end):
         database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / f"{name}.sdb")}
-        with weewx.manager.DaySummaryManager.open_with_create(
-            database, schema=weewx.schemas.wview_extended.schema
-        ) as manager:
+        with open_archive(database) as manager:
             manager.addRecord([record(start), record(end)])
             export(manager, record(end), tmp_path / name)
         return database
@@ -334,23 +314,9 @@ def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, o
     state = tmp_path / "new-publisher"
     publish(publisher, state_dir=state)
 
-    config = {
-        "WEEWX_ROOT": str(tmp_path),
-        "EcowittHttp": {"ip_address": "gateway.example"},
-        "CanonesJSON": {
-            "output_root": str(tmp_path / "new"),
-            "recovery_boundary": str(state / "recovery-boundary.json"),
-        },
-        "DataBindings": {
-            "wx_binding": {
-                "database": "archive_sqlite",
-                "table_name": "archive",
-                "manager": "weewx.manager.DaySummaryManager",
-            }
-        },
-        "Databases": {"archive_sqlite": {"database_name": database["database_name"], "database_type": "SQLite"}},
-        "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite"}},
-    }
+    config = recovery_config(
+        tmp_path, database, publisher["source_root"], recovery_boundary=str(state / "recovery-boundary.json")
+    )
     name = "202611A.csv"
     files = {
         "get_sdmmc_info": json.dumps(
@@ -363,11 +329,11 @@ def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, o
         name: sd_file([(START + 300, {}), (START + 600, {})]),
     }
     monkeypatch.setattr(recover, "download", lambda url: files[url.rsplit("/", 1)[-1]])
-    assert recover.run(ConfigObj(config))["inserted"] == 2
+    assert recover.run(config)["inserted"] == 2
     with recover.RecoveryManager.open(database) as manager:
         export(manager, manager.getRecord(START + 1200), publisher["source_root"])
         assert manager.firstGoodStamp() == START + 300
-    assert recover.run(ConfigObj(config))["missing"] == 0
+    assert recover.run(config)["missing"] == 0
 
     publish(publisher, state_dir=state)
     detail = json.loads(gzip.decompress(objects["canones/history/detail/2026-11-21.json"]))

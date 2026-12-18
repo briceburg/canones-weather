@@ -1,22 +1,15 @@
 # Regional reference history
 
-Reference history compares weather across locations: for example, Albuquerque's
-monsoon rain against Secco Spring's. Sources need not share the station's climate;
-they never backfill its archive or establish past conditions at the property.
-Choose a reference under **Chart sources**. Selecting a source from 24h or an
-incompatible view opens 7d for hourly data or 30d for daily data.
-Bodega Marine and Valles Caldera offer hourly temperature highs and lows,
-precipitation, relative humidity, and solar irradiance. Daily sources also work
-in 1yr, All history, Seasons, and Monsoon. The 24h five-minute view shows the
-station. Choosing a preset clears selections it cannot show. If a measurement
-or range change moves a selected source out of view, the arrow next to it opens
-a compatible period.
-Current conditions show the local station's observations.
-Sample mode can overlay the same real controls against an explicitly labeled
-synthetic station series. Its archive-start marker is illustrative, not a station
-commissioning date. Sample mode ends at its fixed fixture timestamp. Recent
-hourly reference feeds may fall outside the sample window. Use Live mode to
-view their latest coverage.
+Choose a comparison under **Chart sources**. From 24h (station only) or an
+incompatible view, selection opens 7d for hourly data or 30d for daily data.
+Daily sources also support 1yr, All history, Seasons and Monsoon. Presets clear
+incompatible selections. After other range or measurement changes, use the
+arrow beside a hidden source to open a compatible period.
+
+References never backfill local conditions, WeeWX or weather-network submissions.
+Sample mode overlays real references on a labeled synthetic station series with
+an illustrative archive start. Switch to Live for hourly feeds outside the fixed
+sample window.
 
 ## Station locations
 
@@ -84,19 +77,11 @@ quality-flagged values, and presumed-zero measurements are excluded. Trace
 precipitation remains a flagged zero and is identified in daily tooltips.
 Multiday precipitation is not divided into invented daily totals.
 
-Missing dates stay visible and reduce data coverage.
-Seasonal and monsoon values are calculated separately for each source. Striped
-precipitation bars indicate totals from only part of the period. Missing days are
-never counted as dry or extrapolated into a complete season.
-Totals from different observation windows need not be directly comparable.
-
-Chart legends and tooltips identify each reference source.
-Time-series overlays mark the local archive's `record_started_at`, identifying
-pilot collection separately from verified production. Seasonal tooltips show
-each measurement's coverage as a percentage of calendar days with reported values.
-The collector must export `record_started_at` for this marker to appear; it is
-never inferred from the oldest point in a rolling window. Imported values never
-enter WeeWX or Wunderground/CWOP submissions.
+Seasonal and monsoon tooltips show each source's coverage by measurement as
+a percentage of calendar days. Striped bars indicate partial precipitation
+totals. Missing days stay missing. Compare totals with reporting windows in mind.
+Time-series charts mark the exported `record_started_at` for pilot or verified
+history only when present.
 
 ## Hourly comparison
 
@@ -172,25 +157,18 @@ uv run python -m canones_weather.reference --hourly --output tmp/reference
 # and provide bucket-scoped credentials.
 ```
 
-Controls are generated outside Git and served from the configured R2 reference
-feed, independently of Pages builds. The local default output is ignored
-`tmp/reference/`. Pass `--source` to refresh a single reference. The available keys
-are `abiquiu`, `valles-caldera`, `albuquerque`, `santa-fe`, `gila-hot-springs`, `charleston`,
-`crozier`, `bodega`, `milwaukee`, and `soller`. The default `all` processes every
-source independently so a failure in one source leaves the others able to refresh. Each validated file
-replaces its own R2 object only on successful upload; the last published data
-survives a failed refresh. Missing or invalid downloads are not published.
+Refreshes write to ignored `tmp/reference/` and can publish independently of
+Pages. Use `--source` for one station (`abiquiu`, `valles-caldera`, `albuquerque`,
+`santa-fe`, `gila-hot-springs`, `charleston`, `crozier`, `bodega`, `milwaukee` or
+`soller`). The default `all` refreshes each independently. A failure preserves
+that source's last validated R2 object.
 
-With `--hourly`, the CLI writes Bodega and Valles Caldera snapshots under
-`hourly/` in the same output directory and R2 reference prefix. `start_at`
-and `through` bound the stored intervals. `available_through` gives the end of
-the latest hour with any usable reading.
-
-Without an end-year limit, the refresh uses the latest available reporting dates.
-`available_through` describes data
-availability; `retrieved_at` describes the download time. The dashboard shows
-the latest date for the selected measurement and revalidates selected controls
-periodically in both modes.
+Without an end year, refreshes use the latest available reporting dates.
+`--hourly` writes Bodega and Valles Caldera under `hourly/` locally and in R2.
+`start_at` and `through` bound stored intervals. `available_through` tracks usable
+coverage across metrics and `retrieved_at` records download time. The dashboard
+periodically revalidates selected sources in both modes and shows coverage
+for the selected measurement.
 
 The [daily reference workflow](../.github/workflows/reference-data.yml) and
 [hourly reference workflow](../.github/workflows/reference-hourly.yml) have their

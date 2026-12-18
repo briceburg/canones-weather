@@ -33,11 +33,10 @@ account, syncs the locked `station` dependency group, and enables
 `canones-weather-pilot.service`. It checks that radio-pad's service state, main
 PID, and activation time are unchanged.
 
-[`station.json`](../../src/canones_weather/station.json) sets the station identity,
-time zone, coordinates and elevations. WeeWX uses ground elevation plus
-`barometer_height_m` for pressure calculations. `anemometer_height_m` records
-wind exposure independently. After changes, rebuild the sites and run
-`bin/pi deploy`.
+After editing [station metadata](../../src/canones_weather/station.json),
+rebuild the sites and run `bin/pi deploy`. See [station requirements](../../docs/station.md)
+for sensor verification. WeeWX adds `barometer_height_m` to ground elevation
+for pressure calculations. `anemometer_height_m` records wind exposure separately.
 
 | Path | Contents |
 | --- | --- |
@@ -46,20 +45,15 @@ wind exposure independently. After changes, rebuild the sites and run
 | `/var/lib/canones-weather/pilot/archive/weewx.sdb` | Pilot archive and daily summaries |
 | `/var/lib/canones-weather/pilot/public/` | `current.json` and `history/{recent,hourly,daily}.json` |
 
-The pilot archive is separate from verified production history. Earlier primary
-temperature and humidity may come from the former garage WN32. The WN31 now uses
-auxiliary channel 1, which the pinned driver maps to WeeWX `extraTemp1`. The
-exporter publishes those readings as garage temperature and flags primary outdoor
-sensor provenance as unverified. No REST upload services or station registration are loaded. The
-collector exports local files. A separate publisher uses bucket-scoped R2
-credentials; weather-network uploads remain disabled.
+Keep pilot history separate from verified production. Earlier outdoor readings
+may include garage WN32 temperature and humidity. The driver maps the WN31 on
+channel 1 to `extraTemp1`. Outdoor provenance remains unverified and network
+uploads and registration stay disabled.
 
 The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinned
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
 radiation maps to the gateway's light field. The driver normalizes that field
-to lux; the collector reverses its 126.7 conversion to restore W/m². Verify units and mapping against the
-raw gateway response. See [station requirements](../../docs/station.md) for
-the fields eligible for SD recovery.
+to lux. The collector reverses the 126.7 conversion to restore W/m².
 
 ## Recover missing pilot observations
 
@@ -75,41 +69,11 @@ sudo -u canones-weather /opt/canones-weather/.venv/bin/python \
   -m canones_weather.recover /var/lib/canones-weather/pilot/weewx.conf --dry-run
 ```
 
-The preview saves validated SD CSVs under the pilot's private `recovery/`
-directory and reports the number of eligible records. The timer reports
-insertions and download failures in `journalctl -u canones-weather-recover.service`.
-The manual preview includes a JSON summary even when there are no candidates.
-`sd_rows_by_off_grid_minute` counts off-grid samples in the primary files inspected
-for months with archive gaps. A key of `1` counts samples one minute past the
-five-minute boundary. These counts describe the downloaded logs. The next
-successful collector export includes recovered observations.
-See [outage recovery](../../docs/disaster-recovery.md) for
-coverage, provenance, and measurement limitations.
-
-## Replay a saved SD capture
-
-Use a saved WeeWX SQLite archive and a directory containing the gateway's saved
-`get_sdmmc_info` response as `sd-info.json` alongside the original CSV filenames.
-From the repository root, run:
-
-```sh
-uv run --locked --group station python -m canones_weather.recover \
-  --replay tmp/weewx.sdb tmp/sd-capture
-```
-
-Add `--mask FIRST LAST` to simulate an outage across an inclusive range of
-five-minute interval ends. Supply ISO 8601 timestamps with offsets. The range
-must fit inside the closed 90-day recovery window in the archive. Replay uses
-the live recovery parser and matcher. It reports proposed rows with original
-sample timestamps, unfilled interval ends, and failed files. It opens the
-archive read-only and reads the saved files without contacting the gateway.
-
-Add `--rain-window START END` to compare rain after START through END. The
-audit uses original gateway timestamps and reports lower and upper totals
-from the nearest counter samples inside and outside the window. Use a window
-that includes the first live interval after the simulated outage. Rain audit
-totals use the precision reported by the gateway. They do not assign amounts
-to recovered archive rows.
+The preview saves validated CSVs in the private `recovery/` directory and prints
+a JSON summary even with no candidates. Check timer insertions and download
+failures with `journalctl -u canones-weather-recover.service`. See the
+[recovery runbook](../../docs/disaster-recovery.md#replay-a-saved-sd-capture)
+for timing diagnostics and offline replay.
 
 ## Inspect the pilot in the local dashboard
 
@@ -178,17 +142,12 @@ production station site build checks that the public feed has all three history
 files for the current dataset. If the build is held, verify the Pi has published
 the new layout and retry the station deployment in Pages.
 
-The publisher credentials are installed root-only at `/etc/canones-weather/r2.env`
-and passed to an isolated service. `canones-weather-publish.timer` checks for
-changed exports every five minutes and uploads changed history before current
-JSON. It rejects samples, mismatched datasets, and unverified production data.
-The service keeps successful upload receipts in its private
-`/var/lib/canones-weather-publisher/` state directory. Clearing the receipts makes the next run recheck R2 objects.
-The broad Cloudflare infrastructure token belongs only on the deployment host.
-
-Check `current.json`'s `observed_at`, each history file's `through`, the latest
-archive record, and collector logs to assess freshness. Use the
-[data contract](../../docs/data.md#chart-history) to interpret each watermark.
+The isolated publisher receives root-only credentials from
+`/etc/canones-weather/r2.env`. Keep the infrastructure token on the deployment host.
+The service rejects samples, mismatched datasets and unverified production data.
+Clearing receipts in `/var/lib/canones-weather-publisher/` forces an R2 recheck.
+Compare [feed watermarks](../../docs/data.md#serving-and-freshness) with the
+latest archive record and collector logs.
 
 Inspect publishing with `systemctl status canones-weather-publish.timer` and
 `journalctl -u canones-weather-publish.service` on the Pi. Stop public updates with
