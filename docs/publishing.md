@@ -51,3 +51,51 @@ verify WS90 field provenance, placement, altitude/pressure calculations, units,
 and timestamps; preserve pilot history separately; start the verified dataset.
 Then activate CWOP and Wunderground, inspect received fields, and add their public
 station links. Never publish garage or indoor temperatures as outdoor weather.
+
+### Configure the Pi
+
+Register Secco Spring using the coordinates, ground elevation and exposure in
+[station metadata](station.md). Use the [Weather Underground device page](https://www.wunderground.com/member/devices)
+to obtain a station ID and station key. Use the CWOP registration above for
+the assigned identifier. In the ignored, mode-0600 `.env`, use the keys from
+[.env.example](../.env.example).
+
+- Set `WEATHER_WU_ID` and `WEATHER_WU_KEY` to the assigned ID and station key.
+  Keep the account password out of WeeWX.
+- Set `WEATHER_CWOP_ID` and leave `WEATHER_CWOP_PASSCODE=-1` for a standard
+  citizen station. Use the appropriate passcode for a registered amateur call.
+- Leave both enable switches false during commissioning. Follow the
+  [Pi deployment instructions](../deploy/raspberry-pi/README.md#configure-and-deploy)
+  to install the calculations and inspect the archive before transmitting.
+
+Compare several complete five-minute records with concurrent gateway polls.
+Check the Pi clock, UTC interval end, outdoor °C and humidity, channel 1,
+wind speed and peak gust in m/s, direction, solar W/m², UV and piezo rain in mm.
+Verify loss of the WS90 cannot substitute another sensor. Compare absolute
+pressure in hPa with station pressure and check the pressure sensor elevation
+and calibration. WeeWX derives WU sea-level pressure (`barometer`) and CWOP
+altimeter setting (`altimeter`) separately. Compare each with like quantities
+at nearby stations. Never send raw station pressure as sea-level pressure.
+
+After commissioning, set `WEATHER_WS90_VERIFIED=true` as an operator attestation
+and enable either `WEATHER_WU_ENABLED=true` or `WEATHER_CWOP_ENABLED=true`
+independently. Reload the exported environment and run `bin/pi deploy`.
+To stop either feed set its switch to false and redeploy. Disable both before
+changing sensor registrations. Deployment checks for a reporting WS90 alone
+on the primary sensor page and a piezo feed. This check runs at deployment,
+so repeat field verification after any gateway changes. A second primary-page
+sensor such as a WH40 requires reviewing this check and the rain mapping.
+Keep WeeWX debug logging off because request URLs may contain credentials.
+
+The [WeeWX upload services](https://www.weewx.com/docs/5.3/reference/weewx-options/stdrestful/)
+consume fresh software archive events directly, independently of R2. WU uses
+five-minute records and CWOP defaults to ten-minute posts. Both skip the
+startup interval and send only selected outdoor and derived fields. Rain
+windows rebuild from contiguous live intervals after restarts or missing
+records. Incomplete totals stay absent, including the daily total until
+coverage starts at local midnight. Neither service replays SQLite history.
+
+Use `bin/pi status` to check posting, then match UTC times and converted
+values with the WU station page and CWOP packets. Complete MADIS activation,
+inspect QC flags over multiple reporting cycles, and investigate persistent
+bias before recording public links in the station document.

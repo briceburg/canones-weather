@@ -56,6 +56,24 @@ to Wunderground/CWOP. Those integrations need independently verified field mappi
 valid station metadata, and their own configuration. Sample data must never enter
 production collection or network upload paths.
 
+## Pressure
+
+The optional `pressure` object in `current.json` and the history rows use hPa
+(equivalent to mbar). The dashboard also displays inHg. `station_pressure_hpa`
+is the measured GW3000 absolute pressure. WeeWX calculates
+`sea_level_pressure_hpa` from station pressure, outdoor temperature and elevation,
+and `altimeter_hpa` from station pressure and elevation. The current card
+prefers sea-level pressure and labels its fallback to measured station pressure.
+Use **Pressure → Station** for observations predating the derived values.
+
+The current field `station_change_3h_hpa` compares measured station pressure
+with the reading exactly three hours earlier. Either endpoint missing makes
+the change unavailable. The dashboard labels changes smaller than 0.5 hPa
+in magnitude as steady. Hourly and daily pressure summaries average available
+archive values. Seasonal plots average reporting days. Older feeds may omit
+pressure fields. Missing reductions remain blank even when station pressure
+is available.
+
 ## Chart history
 
 Publish the three snapshots under `canones/history/`. Each contains

@@ -65,6 +65,7 @@ const clippedRows = new WeakMap();
 const state = {
   mode: settings.default_mode,
   metric: "temperature",
+  pressure: "sea",
   period: "day",
   units: "us",
   history: {},
@@ -207,7 +208,15 @@ const speed = (value) =>
   numeric(value) ? value * (state.units === "us" ? 2.236936 : 1) : null;
 const rain = (value) =>
   numeric(value) ? value / (state.units === "us" ? 25.4 : 1) : null;
+const pressure = (hpa) =>
+  numeric(hpa) ? hpa / (state.units === "us" ? 33.8638866667 : 1) : null;
+const pressureTypes = {
+  sea: {label: "Sea-level pressure", field: "sea_level_pressure_hpa"},
+  station: {label: "Station pressure", field: "station_pressure_hpa"},
+  altimeter: {label: "Altimeter setting", field: "altimeter_hpa"},
+};
 const units = () => ({
+  pressure: state.units === "us" ? "inHg" : "hPa",
   temperature: state.units === "us" ? "°F" : "°C",
   wind: state.units === "us" ? "mph" : "m/s",
   rain: state.units === "us" ? "in" : "mm",
@@ -217,6 +226,7 @@ const units = () => ({
 
 const metrics = {
   temperature: {label: "Temperature", field: "temperature_c", convert: temp},
+  get pressure() { return {...pressureTypes[state.pressure], convert: pressure}; },
   humidity: {label: "Relative humidity", field: "humidity_pct"},
   wind: {label: "Average wind speed", field: "wind_speed_m_s", convert: speed},
   rain: {label: "Precipitation", field: "rain_mm", convert: rain},
@@ -291,7 +301,7 @@ function validHistory(data, cadence) {
 function validateHistoryFields(row, summary) {
   for (const field of summary ? summaryFields : detailFields)
     if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
-  for (const field of garageFields)
+  for (const field of [...garageFields, ...Object.values(pressureTypes).map(({field}) => field)])
     if (row[field] != null && !numeric(row[field])) throw new Error("History contains an invalid value.");
 }
 function archivePhase() {
@@ -388,7 +398,7 @@ function resetPresetSources() {
 function restoreChartLink() {
   const query = new URLSearchParams(location.search);
   const options = {
-    period: [...Object.keys(periodDays), ...seasonalPeriods], metric: Object.keys(metrics),
+    period: [...Object.keys(periodDays), ...seasonalPeriods], metric: Object.keys(metrics), pressure: Object.keys(pressureTypes),
     units: ["us", "metric"], mode: ["live", "sample"],
   };
   for (const [key, values] of Object.entries(options)) {
@@ -414,6 +424,7 @@ function chartLink() {
   const cadence = chartCadence();
   for (const source of references)
     if (source.selected && supportsMetric(source, cadence)) query.append("source", source.key);
+  if (metric === "pressure") query.set("pressure", state.pressure);
   if (!showStation) query.set("station", "0");
   if (state.showGarage) query.set("garage", "1");
   if (numeric(viewport?.from) && numeric(viewport?.to)) {
@@ -487,6 +498,16 @@ function renderCurrent() {
     rain(observation.rain_today_mm),
     state.units === "us" ? 2 : 1,
   );
+  const readings = data?.pressure;
+  const sea = numeric(readings?.sea_level_pressure_hpa);
+  const digits = state.units === "us" ? 2 : 1;
+  $("pressure-label").textContent = sea ? "Sea-level pressure · calculated" : "Station pressure";
+  $("pressure").textContent = rounded(pressure(sea ? readings.sea_level_pressure_hpa : readings?.station_pressure_hpa), digits);
+  const change = readings?.station_change_3h_hpa;
+  const trend = Math.abs(change) < 0.5 ? "Steady" : change > 0 ? "Rising" : "Falling";
+  $("pressure-trend").textContent = numeric(change)
+    ? `${trend} · Station ${change > 0 ? "+" : ""}${rounded(pressure(change), digits)} ${u.pressure} in 3 h`
+    : "Station change over 3 hours unavailable";
   $("solar").textContent = rounded(observation.solar_w_m2, 0);
   const direction = numeric(observation.wind_direction_deg)
     ? ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
@@ -602,6 +623,7 @@ function renderChart() {
   const localLoaded = dated?.loaded ?? Boolean(history);
   const {label, field, convert = (value) => numeric(value) ? value : null} = metrics[state.metric];
   const stationName = state.mode === "sample" ? "Sample station" : stationSource.name;
+  $("pressure-options").hidden = state.metric !== "pressure";
   garageInput.disabled = state.metric !== "temperature";
   $("history-resolution").textContent = recent ? "Five-minute observations" : `${resolution} summaries`;
   const activeSources = [];
@@ -854,7 +876,7 @@ function renderChart() {
             const meta = seriesMeta.get(entry.seriesName);
             const row = meta.rows[entry.dataIndex];
             const value = state.metric === "rain" && row?.precipitation_trace ? "Trace" : numeric(entry.value[1])
-              ? entry.value[1].toFixed(state.metric === "rain" && state.units === "us" ? 2 : 1) + " " + unit : "Missing";
+              ? entry.value[1].toFixed(["rain", "pressure"].includes(state.metric) && state.units === "us" ? 2 : 1) + " " + unit : "Missing";
             const name = window.echarts.format.encodeHTML(entry.seriesName);
             const reading = `${entry.marker}${name}: ${value}`;
             if (seasonal) {
@@ -885,7 +907,7 @@ function renderChart() {
       },
       yAxis: {
         type: "value",
-        scale: state.metric === "temperature",
+        scale: ["temperature", "pressure"].includes(state.metric),
         min: ["rain", "wind", "humidity", "solar"].includes(state.metric)
           ? 0
           : undefined,
@@ -938,6 +960,8 @@ function renderChart() {
   if (seasonal) notes.push("Data coverage counts days with a reported value, including zero, out of the full period.");
   if (state.metric === "rain" && referenceHasData)
     notes.push("Reference precipitation can include melted snow.");
+  if (state.metric === "pressure") notes.push(state.mode === "sample" ? "Synthetic pressure readings."
+    : "The GW3000 measures station pressure. WeeWX calculates sea-level pressure using outdoor temperature and elevation, and the altimeter setting using elevation.");
   if (state.metric === "solar") notes.push("Solar averages include nighttime readings.");
   description.textContent = notes.join(" ");
   description.hidden = !notes.length;
@@ -1012,7 +1036,7 @@ async function loadDetail(source, date) {
   if (changed && entry === state.detail.get(date) && localHistoryActive() &&
       chartCadence() === "detail" && utcDates(state.viewport).includes(date)) renderChart();
 }
-for (const group of ["metric", "period", "units", "mode"]) {
+for (const group of ["metric", "pressure", "period", "units", "mode"]) {
   for (const button of document.querySelectorAll(`[data-${group}]`))
     button.addEventListener("click", () => {
       state[group] = button.dataset[group];

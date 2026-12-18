@@ -47,6 +47,7 @@
   "variableMeasured": [
     "Temperature",
     "Relative humidity",
+    "Atmospheric pressure",
     "Wind speed",
     "Wind gust",
     "Rainfall",
@@ -84,7 +85,7 @@
           <strong>Pilot observations</strong>
           <p id="pilot-notice-text">
             Sensor placement is provisional. Earlier primary temperature and humidity
-            may come from the former garage WN32. Wunderground/CWOP publishing is disabled.
+            may come from the former garage WN32.
           </p>
         </aside>
         <section class="station-header" aria-labelledby="station-title">
@@ -185,6 +186,13 @@
               </p>
               <p class="metric-detail" id="uv">UV index —</p>
             </div>
+            <div class="metric pressure-card">
+              <p class="label" id="pressure-label">Sea-level pressure</p>
+              <p class="metric-value">
+                <span id="pressure">—</span><span class="metric-unit" data-unit="pressure"> inHg</span>
+              </p>
+              <p class="metric-detail" id="pressure-trend">Station change over 3 hours unavailable</p>
+            </div>
           </div>
         </section>
         <section
@@ -241,6 +249,7 @@
               ><button type="button" data-metric="rain" aria-pressed="false">
                 Rain
               </button>
+              <button type="button" data-metric="pressure" aria-pressed="false">Pressure</button>
               <button type="button" data-metric="solar" aria-pressed="false">Solar</button>
             </div>
             <div class="segments" role="group" aria-label="Display units">
@@ -250,6 +259,11 @@
                 °C / mm
               </button>
             </div>
+          </div>
+          <div class="segments" id="pressure-options" role="group" aria-label="Pressure chart" hidden>
+            <button type="button" data-pressure="sea" aria-pressed="true">Sea level</button>
+            <button type="button" data-pressure="station" aria-pressed="false">Station</button>
+            <button type="button" data-pressure="altimeter" aria-pressed="false">Altimeter</button>
           </div>
           <div
             id="chart"
