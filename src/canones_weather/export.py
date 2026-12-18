@@ -35,7 +35,6 @@ def number(value):
     return round(float(value), 4) if value is not None and math.isfinite(float(value)) else None
 
 
-# The durable detail contains the same measurement fields as the recent chart feed.
 PRESSURE_FIELDS = (
     ("station_pressure_hpa", "pressure", "avg", "mbar"),
     ("sea_level_pressure_hpa", "barometer", "avg", "mbar"),
@@ -51,6 +50,21 @@ HISTORY_FIELDS = (
     ("rain_mm", "rain", "sum", "mm"),
     ("solar_w_m2", "radiation", "avg", "watt_per_meter_squared"),
 )
+SUMMARY_FIELDS = HISTORY_FIELDS + (
+    ("temperature_min_c", "outTemp", "min", "degree_C"),
+    ("temperature_max_c", "outTemp", "max", "degree_C"),
+    ("garage_temperature_min_c", "extraTemp1", "min", "degree_C"),
+    ("garage_temperature_max_c", "extraTemp1", "max", "degree_C"),
+)
+
+
+def archive_rows(manager, start, stop):
+    """Use the same five-minute measurements for recent and dated history."""
+    for record in manager.genBatchRecords(start, stop):
+        metric = weewx.units.to_std_system(
+            {"usUnits": record["usUnits"], **{obs: record.get(obs) for _, obs, _, _ in HISTORY_FIELDS}}, weewx.METRICWX
+        )
+        yield record["dateTime"], {field: number(metric.get(obs)) for field, obs, _, _ in HISTORY_FIELDS}
 
 
 def detail_days(manager, start, stop):
@@ -62,56 +76,40 @@ def detail_days(manager, start, stop):
             )
         )
     days = {}
-    for record in manager.genBatchRecords(start, stop):
-        metric = weewx.units.to_std_system(
-            {"usUnits": record["usUnits"], **{obs: record.get(obs) for _, obs, _, _ in HISTORY_FIELDS}}, weewx.METRICWX
-        )
-        at = iso(record["dateTime"])
-        days.setdefault(at[:10], []).append(
-            {
-                "at": at,
-                **{field: number(metric.get(obs)) for field, obs, _, _ in HISTORY_FIELDS},
-                **(
-                    {"source": "sd", "logged_at": iso(recovered[record["dateTime"]])}
-                    if record["dateTime"] in recovered
-                    else {}
-                ),
-            }
-        )
+    for stamp, values in archive_rows(manager, start, stop):
+        at = iso(stamp)
+        if stamp in recovered:
+            values.update(source="sd", logged_at=iso(recovered[stamp]))
+        days.setdefault(at[:10], []).append({"at": at, **values})
     return days
 
 
 def history_rows(manager, start, stop, interval):
     if start >= stop:
         return []
-    recent = interval == 300
-    spans = list(intervalgen(start, stop, interval))
-    rows = {(span.stop if recent else span.start): {"at": iso(span.stop if recent else span.start)} for span in spans}
-    fields = list(HISTORY_FIELDS)
-    if not recent:
-        fields += [
-            ("temperature_min_c", "outTemp", "min", "degree_C"),
-            ("temperature_max_c", "outTemp", "max", "degree_C"),
-            ("garage_temperature_min_c", "extraTemp1", "min", "degree_C"),
-            ("garage_temperature_max_c", "extraTemp1", "max", "degree_C"),
-        ]
-    for field, observation, aggregate, unit in fields:
-        for row in rows.values():
-            row[field] = None
-        if recent:
-            _, ends, values = weewx.xtypes.get_series(observation, TimeSpan(start, stop), manager)
-            samples = ((stamp, (value, values[1], values[2])) for stamp, value in zip(ends[0], values[0]))
-        else:
-            # get_series skips the span ending at the archive's very first record.
-            samples = (
-                (span.start, weewx.xtypes.get_aggregate(observation, span, aggregate, manager))
-                for span in spans
-                if aggregate != "sum" or weewx.xtypes.get_aggregate(observation, span, "count", manager)[0]
-            )
-        for timestamp, value in samples:
-            if timestamp in rows and value[0] is not None:
-                rows[timestamp][field] = number(weewx.units.convert(value, unit)[0])
-    return list(rows.values())
+    # Only days follow the local clock. Both occurrences of a repeated hour count.
+    if interval == 300:
+        readings = dict(archive_rows(manager, start, stop))
+        missing = dict.fromkeys(field for field, *_ in HISTORY_FIELDS)
+        return [{"at": iso(t), **readings.get(t, missing)} for t in range(start + 300, stop + 1, 300)]
+
+    spans = (
+        intervalgen(start, stop, "day")
+        if interval == "day"
+        else (TimeSpan(t, t + interval) for t in range(start, stop, interval))
+    )
+    rows = []
+    for span in spans:
+        row = {"at": iso(span.start)}
+        for field, obs, aggregate, unit in SUMMARY_FIELDS:
+            # WeeWX can report zero for a sum over an empty interval.
+            if aggregate == "sum" and not weewx.xtypes.get_aggregate(obs, span, "count", manager)[0]:
+                row[field] = None
+            else:
+                value = weewx.xtypes.get_aggregate(obs, span, aggregate, manager)
+                row[field] = number(weewx.units.convert(value, unit)[0]) if value[0] is not None else None
+        rows.append(row)
+    return rows
 
 
 def export(manager, record, output_root, *, cache=None):
@@ -210,9 +208,8 @@ def documents(manager, record, previous=None):
             aggregate = weewx.xtypes.get_aggregate("rain", TimeSpan(day_start, timestamp), "sum", manager)
             rain_today = weewx.units.convert(aggregate, "mm")[0]
             rain_source = "complete_archive"
-    # Recent history has a slot for each five-minute interval, even across gaps.
-    recent = history["recent"]["rows"]
-    earlier = recent[-37]["station_pressure_hpa"] if len(recent) >= 37 else None
+    three_hours_ago = iso(timestamp - 3 * 3600)
+    earlier = next((r["station_pressure_hpa"] for r in history["recent"]["rows"] if r["at"] == three_hours_ago), None)
     pressure = number(metric.get("pressure"))
     current = {
         **envelope,

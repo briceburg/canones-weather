@@ -6,21 +6,13 @@ summaries for continuity after a collector replacement.
 
 ## Station identity
 
-[`src/canones_weather/station.json`](../src/canones_weather/station.json) is the
-shared source for the station ID, display name, and IANA time zone. The exporter,
-publisher, sample generator, website build, and Pi configuration use it.
+[`station.json`](../src/canones_weather/station.json) defines station identity,
+location and instrument heights. Current observations use `station.id` and
+history uses `station_id`. Both identify the station as `canones`.
 
-`canones` is the permanent station ID. It identifies the station independently of
-its nickname; current observations use `station.id` and history uses `station_id`.
-The publisher and dashboard validate that ID, never the display name.
-`station.name` is descriptive metadata and may differ in older exported files.
-
-A rename changes only `name` in the metadata file. Rebuild both sites and
-reprovision the collector to publish the new name; retain the station ID,
-deployment dataset ID, archive, URLs, and `canones/` storage prefix. No observations
-need rewriting, and the JSON schema stays at version 1. Changing an ID or time
-zone is a separate data/configuration change, not a rename. A replacement archive
-still requires the dataset boundary described below.
+To rename the station, change only `name`, rebuild the sites and redeploy
+the collector. Older observations can retain their original display name.
+Keep the ID, time zone, dataset ID, archive, URLs and storage prefix unchanged.
 
 ## Current observations
 
@@ -34,6 +26,9 @@ Publish `canones/current.json`, matching the shape of
 - `observed_at`: the observation's original RFC 3339 timestamp, with an offset.
   Do not substitute the upload time; reconnecting must not make old data fresh.
 - `outdoor`: sensor source, whether mapping has been verified, and readings.
+- `pressure`: the three pressure fields below and `station_change_3h_hpa`,
+  the measured change over three elapsed hours. Either endpoint missing
+  makes the change null. Changes under 0.5 hPa in magnitude display as steady.
 - `garage`: WN31 channel 1 provenance and `temperature_c`, when present in the feed.
 - `deployment`: phase (`pilot` or `production`), a stable `dataset_id`, and a
   visitor-facing notice. Current and history must identify the same dataset.
@@ -55,17 +50,6 @@ The source and verification fields describe provenance, not permission to upload
 to Wunderground/CWOP. Those integrations need independently verified field mapping,
 valid station metadata, and their own configuration. Sample data must never enter
 production collection or network upload paths.
-
-## Pressure
-
-The optional current `pressure` object and history rows use hPa. The GW3000
-measures `station_pressure_hpa`. WeeWX derives `altimeter_hpa` using elevation
-and `sea_level_pressure_hpa` using elevation and outdoor temperature. Select
-**Pressure → Station** for history before those calculations began.
-
-`station_change_3h_hpa` compares station pressure with the reading three hours
-earlier. It is null if either reading is missing. The dashboard treats changes
-under 0.5 hPa in magnitude as steady.
 
 ## Chart history
 
@@ -91,14 +75,18 @@ Each row includes `at` and the fields below. Use `null` for missing readings.
 | `garage_temperature_c` | Mean temperature from WN31 channel 1 |
 | `garage_temperature_min_c`, `garage_temperature_max_c` | Garage interval extrema, included in hourly and daily rows |
 | `humidity_pct` | Mean |
+| `station_pressure_hpa` | Mean measured GW3000 absolute pressure |
+| `altimeter_hpa` | Mean altimeter setting calculated using barometer elevation |
+| `sea_level_pressure_hpa` | Mean sea-level pressure calculated using elevation and outdoor temperature |
 | `wind_speed_m_s` | Mean speed |
 | `wind_gust_m_s` | Maximum observed gust |
 | `rain_mm` | Interval total |
 | `solar_w_m2` | Mean light-derived solar irradiance, including nighttime |
 | `temperature_min_c`, `temperature_max_c` | Interval extrema, included in hourly and daily rows |
 
-Older feeds can omit the garage fields. The exporter reads garage temperature
-from WeeWX `extraTemp1`. Missing channel readings leave gaps in the chart.
+Older feeds can omit pressure and garage fields. For readings before WeeWX
+began calculating pressure reductions, select **Pressure → Station**.
+Garage temperature comes from WeeWX `extraTemp1`.
 
 Recent timestamps identify five-minute interval ends, matching the archive and
 current observation. Hourly and daily timestamps identify interval starts.
