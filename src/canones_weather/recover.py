@@ -27,14 +27,22 @@ import weewx.manager
 import weewx.units
 from configobj import ConfigObj
 
-from canones_weather.station import HISTORY_RETENTION_DAYS, archive_generation_start, instant, load_station
+from canones_weather.station import (
+    ARCHIVE_INTERVAL as INTERVAL,
+)
+from canones_weather.station import (
+    HISTORY_RETENTION_SECONDS as LOOKBACK,
+)
+from canones_weather.station import (
+    archive_generation_start,
+    instant,
+    load_station,
+)
 
 log = logging.getLogger(__name__)
 FILE_NAME = re.compile(r"\d{6}(?:Allsensors_)?[A-Z]\.csv")
 MAX_BYTES = 16_000_000
-INTERVAL = 300
 MAX_ALIGNMENT_SECONDS = 120
-LOOKBACK = HISTORY_RETENTION_DAYS * 86400
 UPPER_LIMITS = {"outHumidity": 100, "extraHumid1": 100, "windDir": 360}
 FIELDS = {
     "Outdoor Temperature": "outTemp",

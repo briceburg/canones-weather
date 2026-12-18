@@ -5,8 +5,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import weewx
-import weewx.manager
-import weewx.schemas.wview_extended
 from weeutil.weeutil import startOfDay
 
 from canones_weather.export import documents, export
@@ -15,18 +13,9 @@ ZONE = ZoneInfo("America/Denver")
 
 
 @pytest.fixture
-def manager(tmp_path, monkeypatch):
-    database = {"driver": "weedb.sqlite", "database_name": str(tmp_path / "archive.sdb")}
-    try:
-        with monkeypatch.context() as patch:
-            patch.setenv("TZ", ZONE.key)
-            time.tzset()
-            with weewx.manager.DaySummaryManager.open_with_create(
-                database, schema=weewx.schemas.wview_extended.schema
-            ) as archive:
-                yield archive
-    finally:
-        time.tzset()
+def manager(database, open_archive):
+    with open_archive(database) as archive:
+        yield archive
 
 
 def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path, manager):

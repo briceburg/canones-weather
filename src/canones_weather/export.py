@@ -13,7 +13,13 @@ import weewx.xtypes
 from weeutil.weeutil import TimeSpan, archiveDaySpan, intervalgen, startOfDay
 
 from canones_weather.jsonio import write_json
-from canones_weather.station import HISTORY_FILES, HISTORY_RETENTION_DAYS, archive_generation_start, load_station
+from canones_weather.station import (
+    ARCHIVE_INTERVAL,
+    HISTORY_FILES,
+    HISTORY_RETENTION_SECONDS,
+    archive_generation_start,
+    load_station,
+)
 
 log = logging.getLogger(__name__)
 
@@ -88,10 +94,10 @@ def history_rows(manager, start, stop, interval):
     if start >= stop:
         return []
     # Only days follow the local clock. Both occurrences of a repeated hour count.
-    if interval == 300:
+    if interval == ARCHIVE_INTERVAL:
         readings = dict(archive_rows(manager, start, stop))
         missing = dict.fromkeys(field for field, *_ in HISTORY_FIELDS)
-        return [{"at": iso(t), **readings.get(t, missing)} for t in range(start + 300, stop + 1, 300)]
+        return [{"at": iso(t), **readings.get(t, missing)} for t in range(start + interval, stop + 1, interval)]
 
     spans = (
         intervalgen(start, stop, "day")
@@ -126,12 +132,12 @@ def export(manager, record, output_root, *, cache=None):
                 previous = cache.summaries
         current, history = documents(manager, record, previous)
         stamp = record["dateTime"]
-        earliest = stamp - HISTORY_RETENTION_DAYS * 86400
-        detail_start = earliest // 86400 * 86400 - 1
+        earliest = stamp - HISTORY_RETENTION_SECONDS
+        detail_start = earliest
         if previous and cache.detail_through is not None:
             # Rewrite the last touched UTC day, including across midnight.
-            detail_start = min(cache.detail_through, stamp) // 86400 * 86400 - 1
-        days = detail_days(manager, detail_start, stamp)
+            detail_start = min(cache.detail_through, stamp)
+        days = detail_days(manager, detail_start // 86400 * 86400 - 1, stamp)
     detail_root = root / "history" / "detail"
     for date, rows in days.items():
         write_json(
@@ -146,8 +152,9 @@ def export(manager, record, output_root, *, cache=None):
             },
             if_changed=True,
         )
+    cutoff = iso(earliest)[:10]
     for path in detail_root.glob("????-??-??.json"):
-        if path.stem < iso(earliest)[:10]:
+        if path.stem < cutoff:
             path.unlink(missing_ok=True)
     for cadence, data in history.items():
         path = root / HISTORY_FILES[cadence]
@@ -182,7 +189,11 @@ def documents(manager, record, previous=None):
     spans = {
         "daily": (start, day_start, "day"),
         "hourly": (max(int((first - 1) // 3600) * 3600, hourly_stop - 30 * 86400), hourly_stop, 3600),
-        "recent": (max(int((first - 1) // 300) * 300, timestamp - 86400), timestamp, 300),
+        "recent": (
+            max(int((first - 1) // ARCHIVE_INTERVAL) * ARCHIVE_INTERVAL, timestamp - 86400),
+            timestamp,
+            ARCHIVE_INTERVAL,
+        ),
     }
     history = {}
     for cadence, (span_start, stop, interval) in spans.items():

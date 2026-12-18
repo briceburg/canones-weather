@@ -17,19 +17,10 @@ flowchart TD
 
 ## Public history
 
-Use the existing public R2 bucket for **90 days of five-minute observations**
-and **daily summaries without an expiry**. Store five-minute readings by date
-using only the fields already published by the dashboard. Keep WeeWX's
-completed daily summaries, which can include extrema from live polls between
-archive records. A partial day from a replacement Pi must not overwrite a
-complete daily summary.
-
-WeeWX collects and buffers locally. The gateway SD card records independently.
-A replacement Pi can start collecting on a blank disk. It reads the last
-durable observation in R2 and uses its own first observation to close the gap
-for SD recovery. Publishing must preserve the existing history and retry when
-R2 is unavailable. Use conditional writes when merging or retiring dated detail. The
-[data contract](data.md#retained-five-minute-observations) describes retention.
+Follow the [data contract](data.md#retained-five-minute-observations) for detail
+retention. Retry failed R2 writes and use conditional writes to merge or retire
+detail. Preserve completed daily summaries indefinitely. They can include extrema
+between archive records that a replacement Pi's partial day would lose.
 
 The publisher stores history and detail as gzip-encoded JSON and reads both
 plain and gzip objects. To disable compression during a rollback, keep gzip
@@ -57,23 +48,35 @@ flowchart TD
     Match --> Fill["Insert gaps into SQLite and preserve live rows<br/>Next export and publish carry the recovered dates"]
 ```
 
-Use the same automatic **90-day window** as R2 detail retention. Check only
-closed five-minute intervals, with a margin for the collector's latest write.
-Read timestamps through the SQLite archive index and compare them with the
-expected UTC interval ends. A 90-day scan is bounded to 25,920 slots. For the
-replacement gap, use the last durable R2 interval as the lower bound and the
-first new local interval as the upper bound, both exclusive. This leaves the
-previously published interval in place. A failed R2 read does not establish
-a boundary.
+Compare UTC interval ends over at most 25,920 slots, allowing time for the latest
+collector write. For a replacement, exclude both the last durable R2 interval
+and the first new local interval. A failed R2 read cannot establish a boundary.
 
-If there are no missing intervals, skip gateway requests. Otherwise request
-only the local-month CSVs that can match a gap, including the adjacent month
-when a sample can align across midnight. Process and limit downloads by month.
-Validate files against previously downloaded copies and retry failed months
-independently. Require agreement between local and epoch timestamps. The
-recovery timer handles catch-up, and WeeWX’s startup catch-up is disabled.
+Include adjacent months when samples can align across midnight. Limit downloads
+and retry failures per month. Validate against cached copies and require local
+and epoch timestamps to agree. Keep WeeWX startup catch-up disabled.
 
-Live records take precedence, including records with individual fields missing.
-Keep original SD timestamps and provenance. Leave ambiguous intervals empty.
-Rain counters can support an outage total, but recovered five-minute rain stays
-missing unless the amount for that interval is established.
+Live rows win even with missing fields. Preserve [SD provenance](station.md#gateway-sd-logging)
+and leave ambiguous intervals empty. The [Pi preview](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
+reports `sd_rows_by_off_grid_minute` for primary logs in affected months.
+Key `1` counts samples one minute past a five-minute boundary.
+
+## Replay a saved SD capture
+
+Place the saved `get_sdmmc_info` response in `tmp/sd-capture/sd-info.json`
+alongside the original CSVs. Replay opens the archive read-only, reads the files offline
+and reports proposed rows, original timestamps, gaps and failed files.
+
+```sh
+uv run --locked --group station python -m canones_weather.recover \
+  --replay tmp/weewx.sdb tmp/sd-capture
+```
+
+Use ISO 8601 times with offsets for both options.
+
+- `--mask FIRST LAST` simulates an outage including both five-minute interval
+  ends within the closed 90-day window.
+- `--rain-window START END` bounds rainfall after START through END using the
+  nearest gateway counter samples inside and outside the window at their original
+  times and precision. Include the first live interval after the outage. The audit
+  leaves recovered interval rain unassigned.

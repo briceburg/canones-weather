@@ -600,6 +600,53 @@ function datedHistory(end) {
     failed: feeds.some(({failed}) => failed),
   };
 }
+function chartReferences(cadence, end, seasonal, hasReferenceValue) {
+  const activeSources = [];
+  let hasReferenceOptions = false;
+  for (const source of references) {
+    const {input, open} = source;
+    const preset = referencePreset(source);
+    const eligible = supportsMetric(source, cadence);
+    hasReferenceOptions ||= Boolean(preset);
+    input.disabled = !preset && !source.selected;
+    input.checked = source.selected;
+    input.labels[0].title = preset && !eligible && !source.selected ? `Opens the ${referencePeriods[preset]} view` : "";
+    open.hidden = !preset || eligible || !source.selected;
+    if (!open.hidden) {
+      open.title = `Open ${referencePeriods[preset]} for ${source.name}`;
+      open.setAttribute("aria-label", open.title);
+    }
+    sourceStatus(source, preset ? "" : "No data");
+    if (eligible && source.selected) {
+      activeSources.push(source);
+      loadReference(source, cadence);
+    }
+  }
+  const showReferences = activeSources.length > 0;
+  // A reference hour must be complete at the live or sample cutoff.
+  const hourly = cadence === "hourly";
+  const referenceInterval = hourly ? HOUR : 0;
+  const selectedReferences = activeSources.map((source) => {
+    const {data, failed, loading} = source.feeds[cadence];
+    const rows = rowsThrough(data?.[cadence], end - referenceInterval);
+    return {source, rows, last: rows.findLast(hasReferenceValue), loaded: Boolean(data), failed, loading};
+  });
+  const comparisons = selectedReferences.flatMap(({source, rows, last}) =>
+    last ? [{source, rows: groupedRows(rows, seasonal)}] : []);
+  const controlNote = !hasReferenceOptions ? "No references report this measurement."
+    : !showReferences ? "Choose a station to compare."
+    : selectedReferences.map(({source: {name}, last, loaded, failed, loading}) => {
+      if (!loaded) return loading ? `Loading ${name}…` : `${name} could not be loaded. Reselect to retry.`;
+      const coverageEnd = last && last.at + referenceInterval;
+      const lag = last && hourly && state.mode === "live" && end - coverageEnd > hourlyDelay;
+      const coverage = last ? `through ${(hourly ? timeFormat : dateFormat).format(coverageEnd)}`
+        : state.mode === "sample" ? "no values for this measurement before the sample ends"
+        : "no values for this measurement";
+      return [name, coverage, lag ? "delayed" : "", failed ? "refresh failed" : ""].filter(Boolean).join(" · ");
+    }).join(" | ");
+  return {selectedReferences, comparisons, controlNote, showReferences, hasReferenceOptions};
+}
+
 function renderChart() {
   if (!chartRequested) return;
   const end = historyEnd();
@@ -627,55 +674,13 @@ function renderChart() {
   $("pressure-options").hidden = state.metric !== "pressure";
   garageInput.disabled = state.metric !== "temperature";
   $("history-resolution").textContent = recent ? "Five-minute observations" : `${resolution} summaries`;
-  const activeSources = [];
-  let hasReferenceOptions = false;
-  for (const source of references) {
-    const {input, open} = source;
-    const preset = referencePreset(source);
-    const eligible = supportsMetric(source, cadence);
-    const active = eligible && source.selected;
-    hasReferenceOptions ||= Boolean(preset);
-    input.disabled = !preset && !source.selected;
-    input.checked = source.selected;
-    input.labels[0].title = preset && !eligible && !source.selected ? `Opens the ${referencePeriods[preset]} view` : "";
-    open.hidden = !preset || eligible || !source.selected;
-    if (!open.hidden) {
-      open.title = `Open ${referencePeriods[preset]} for ${source.name}`;
-      open.setAttribute("aria-label", open.title);
-    }
-    sourceStatus(source, preset ? "" : "No data");
-    if (active) {
-      activeSources.push(source);
-      loadReference(source, cadence);
-    }
-  }
-  const showReferences = activeSources.length > 0;
   const measurementFields = state.metric === "temperature" && !recent ? [
     ["temperature_max_c", seasonal ? "avg high" : "high"],
     ["temperature_min_c", seasonal ? "avg low" : "low"],
   ] : [[field, seasonal && state.metric === "rain" ? "total precipitation" : label.toLowerCase()]];
   const hasReferenceValue = (row) => measurementFields.some(([key]) => numeric(row[key]));
-  // A reference hour must be complete at the live or sample cutoff.
-  const hourly = cadence === "hourly";
-  const referenceInterval = hourly ? HOUR : 0;
-  const selectedReferences = activeSources.map((source) => {
-    const {data, failed, loading} = source.feeds[cadence];
-    const rows = rowsThrough(data?.[cadence], end - referenceInterval);
-    return {source, rows, last: rows.findLast(hasReferenceValue), loaded: Boolean(data), failed, loading};
-  });
-  const comparisons = selectedReferences.flatMap(({source, rows, last}) =>
-    last ? [{source, rows: groupedRows(rows, seasonal)}] : []);
-  const controlNote = !hasReferenceOptions ? "No references report this measurement."
-    : !showReferences ? "Choose a station to compare."
-    : selectedReferences.map(({source: {name}, last, loaded, failed, loading}) => {
-      if (!loaded) return loading ? `Loading ${name}…` : `${name} could not be loaded. Reselect to retry.`;
-      const coverageEnd = last && last.at + referenceInterval;
-      const lag = last && hourly && state.mode === "live" && end - coverageEnd > hourlyDelay;
-      const coverage = last ? `through ${(hourly ? timeFormat : dateFormat).format(coverageEnd)}`
-        : state.mode === "sample" ? "no values for this measurement before the sample ends"
-        : "no values for this measurement";
-      return [name, coverage, lag ? "delayed" : "", failed ? "refresh failed" : ""].filter(Boolean).join(" · ");
-    }).join(" | ");
+  const {selectedReferences, comparisons, controlNote, showReferences, hasReferenceOptions} =
+    chartReferences(cadence, end, seasonal, hasReferenceValue);
   if (seasonal && comparisons.length) {
     const periods = new Map([...rows, ...comparisons.flatMap((item) => item.rows)].map((row) => [row.start, row]));
     const templates = [...periods.values()].sort((a, b) => a.start - b.start);
