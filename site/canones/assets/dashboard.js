@@ -836,7 +836,7 @@ function renderChart() {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const seasonLabel = (row) => {
     if (comparisons.length) return row.label;
-    const days = station.fields.map(([key]) => row.coverage[key] ?? 0);
+    const days = plotted.flatMap(({fields}) => fields).map(([key]) => row.coverage[key] ?? 0);
     const status = days.every((count) => count === 0) ? "\n(no data)"
       : days.some((count) => count < row.expectedDays) ? "\n(partial)" : "";
     return row.label + status;

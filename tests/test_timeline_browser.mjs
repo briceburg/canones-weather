@@ -247,6 +247,10 @@ async function checkSourceSelection({ click, view, address, evaluate, setDates, 
   await click("#show-station-history");
   await waitFor(view, (v) => v?.series.join() === "Garage · temperature");
   assert.equal(new URL(await address()).searchParams.get("garage"), "1");
+  await click('[data-period="seasons"]');
+  await waitForSeries("Garage · avg high");
+  assert(await evaluate('window.chartInstance().getOption().xAxis[0].data.includes("Spring 2026")'));
+  await click('[data-period="day"]');
   await click("#show-station-history", "#show-garage-history");
   assert(await evaluate('document.getElementById("reference-charleston-status").hidden'));
   await selectCharleston();
