@@ -167,6 +167,14 @@ async function openTimeline(call, origin, now) {
     window.setInterval = (callback, period) => period === 300000
       ? (window.refreshFeed = callback) : schedule(callback, period);
     window.chartInstance = () => window.echarts?.getInstanceByDom(document.getElementById("chart"));
+    window.chartTooltip = (label) => {
+      const {xAxis, series, tooltip} = window.chartInstance().getOption();
+      const dataIndex = label ? xAxis[0].data.indexOf(label) : series[0].data.length - 1;
+      const entries = series.map(({name, data}) => ({
+        value: data[dataIndex]?.value ?? data[dataIndex], dataIndex, seriesName: name, marker: "",
+      }));
+      return tooltip[0].formatter(entries);
+    };
     Object.defineProperty(navigator, "clipboard", {value: {
       writeText: async (link) => { window.copiedChartLink = link; },
     }});
@@ -274,18 +282,11 @@ async function checkSourceSelection({ click, view, address, evaluate, setDates, 
 }
 
 async function checkHistoryResolution({ evaluate, setDates, view, click }, {anchor, historyRequests}, now) {
-  const labels = await evaluate(`(() => {
-    const option = window.chartInstance().getOption();
-    const series = option.series[0];
-    const dataIndex = series.data.length - 1;
-    const value = series.data[dataIndex];
-    return [
-      option.xAxis[0].axisLabel.formatter(value[0]),
-      option.tooltip[0].formatter([{value, dataIndex, seriesName: series.name, marker: ""}]),
-    ];
-  })()`);
-  assert.match(labels[0], /Sat/);
-  assert.match(labels[1], /Five minutes ending Sat, Aug 15/);
+  assert.match(await evaluate(`(() => {
+    const {xAxis, series} = window.chartInstance().getOption();
+    return xAxis[0].axisLabel.formatter(series[0].data.at(-1)[0]);
+  })()`), /Sat/);
+  assert.match(await evaluate("window.chartTooltip()"), /Five minutes ending Sat, Aug 15/);
   const olderDay = [anchor - 2 * DAY, anchor - DAY];
   await setDates(olderDay);
   const pannedDay = await waitFor(view, (v) => v?.resolution === "Five-minute observations" &&
@@ -381,20 +382,22 @@ async function checkSeasonalCoverage({ click, view, evaluate }) {
   await click('[data-metric="rain"]');
   assert((await view()).series.every((name) => name.endsWith(" · precipitation")));
   await click('[data-period="seasons"]');
-  const seasonTooltip = (label) => evaluate(`(() => {
-    const option = window.chartInstance().getOption();
-    const dataIndex = option.xAxis[0].data.indexOf(${JSON.stringify(label)});
-    const entries = option.series.map(({name, data}) => ({
-      value: data[dataIndex]?.value ?? data[dataIndex], dataIndex, seriesName: name, marker: "",
-    }));
-    return option.tooltip[0].formatter(entries);
-  })()`);
+  const seasonTooltip = label => evaluate(`window.chartTooltip(${JSON.stringify(label)})`);
   const partial = await seasonTooltip("Summer 2026");
   assert.match(partial, /Secco Spring · total precipitation:/);
   assert.match(partial, /Bodega Marine · total precipitation:/);
   assert.match(partial, /class="tooltip-coverage is-partial">82% data coverage/);
   assert.match(await seasonTooltip("Spring 2026"), /class="tooltip-coverage">100% data coverage/);
-  await click('[data-metric="temperature"]');
+  await click('[data-metric="pressure"]', '[data-pressure="station"]');
+  const inches = (await seasonTooltip("Spring 2026")).match(/station pressure: ([0-9.]+) inHg/);
+  assert(inches, "Expected station pressure in inHg");
+  await click('[data-units="metric"]');
+  const hpa = (await seasonTooltip("Spring 2026")).match(/station pressure: ([0-9.]+) hPa/);
+  assert(hpa, "Expected station pressure in hPa");
+  assert(hpa[1] > 750 && hpa[1] < 810, `Expected unadjusted station pressure, got ${hpa[1]} hPa`);
+  // Allow for rounding to 0.01 inHg and 0.1 hPa.
+  assert(Math.abs(hpa[1] - inches[1] * 33.864) < 0.25, `${inches[1]} inHg disagrees with ${hpa[1]} hPa`);
+  await click('[data-units="us"]', '[data-metric="temperature"]');
   const temperatures = await seasonTooltip("Summer 2026");
   assert.match(temperatures, /Secco Spring · avg high:/);
   assert.match(temperatures, /Bodega Marine · avg low:/);
