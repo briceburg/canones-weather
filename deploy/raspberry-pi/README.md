@@ -10,8 +10,6 @@ With Ansible installed, set these values in the ignored `.env`:
 
 - `WEATHER_PI_SSH`: the administrator's SSH target, in `user@host` form.
 - `WEATHER_GATEWAY_URL`: the gateway HTTP origin. The pinned driver uses HTTP.
-- `WEATHER_ELEVATION_M`: [ground elevation](../../docs/station.md) in metres
-  (`2147.07` for Secco Spring). The template adds the barometer height.
 
 Prefer local DNS names for the gateway origin and SSH target. After router or
 DHCP changes, verify DNS and gateway access from the Pi, then redeploy with the
@@ -35,13 +33,11 @@ account, syncs the locked `station` dependency group, and enables
 `canones-weather-pilot.service`. It checks that radio-pad's service state, main
 PID, and activation time are unchanged.
 
-Station identity and display metadata come from
-[`src/canones_weather/station.json`](../../src/canones_weather/station.json),
-which deployment copies beside the Python modules. Ansible also uses it for the
-WeeWX location label and service time zone. To rename the station, edit `name`
-there, rebuild the websites, and run `bin/pi deploy` with the existing local
-configuration. Subsequent exports carry the new name; station IDs, dataset IDs,
-and archives stay unchanged.
+[`station.json`](../../src/canones_weather/station.json) sets the station identity,
+time zone, coordinates and elevations. WeeWX uses ground elevation plus
+`barometer_height_m` for pressure calculations. `anemometer_height_m` records
+wind exposure independently. After changes, rebuild the sites and run
+`bin/pi deploy`.
 
 | Path | Contents |
 | --- | --- |

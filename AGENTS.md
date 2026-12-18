@@ -26,9 +26,11 @@
   LAN IP addresses in code, defaults, tests, or documentation. Keep host/user
   settings in local configuration or inventory, not duplicated across files.
 - `.env` holds `WEATHER_GATEWAY_URL` and `WEATHER_PI_SSH` (`user@host`);
-  `.env.example` documents keys including `WEATHER_ELEVATION_M` without personal
-  deployment values. uv loads it with `--env-file .env`; Ansible
-  commands source it explicitly. Do not add a dotenv dependency or hidden loading.
+  `.env.example` documents keys without personal deployment values. uv loads
+  `.env` with `--env-file .env`. Ansible commands source it explicitly.
+  Do not add a dotenv dependency or hidden loading.
+- Keep station coordinates, ground elevation and instrument heights in
+  `src/canones_weather/station.json`.
 - Keep personal login names, home-directory paths, and private SSH identities out
   of public files. Check commit author and committer identities as well as content.
   Public commits must use the owner's GitHub noreply email, not the workstation's
