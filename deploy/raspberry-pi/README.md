@@ -47,8 +47,8 @@ for pressure calculations. `anemometer_height_m` records wind exposure separatel
 
 Keep pilot history separate from verified production. Earlier outdoor readings
 may include garage WN32 temperature and humidity. The driver maps the WN31 on
-channel 1 to `extraTemp1`. Outdoor provenance remains unverified and network
-uploads and registration stay disabled.
+channel 1 to `extraTemp1`. Keep [network uploads](../../docs/publishing.md#weather-networks)
+disabled until commissioning is complete.
 
 The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinned
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
