@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 
-export const browser = ["chromium", "chromium-browser", "google-chrome"]
+export const browser = process.env.CHROME_BIN || ["chromium", "chromium-browser", "google-chrome"]
   .find((command) => spawnSync(command, ["--version"], {stdio: "ignore"}).status === 0);
 
 export async function waitFor(read, ready, attempts = 100) {
@@ -43,10 +43,13 @@ export async function withBrowser(run, {localFixture = false} = {}) {
     chrome = spawn(browser, [
       "--headless", ...(localFixture ? ["--no-sandbox"] : []), "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run",
       "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1280,1000", "about:blank",
-    ], {stdio: "ignore"});
+    ], {stdio: ["ignore", "ignore", "inherit"]});
     const port = await waitFor(
       () => readFile(join(profile, "DevToolsActivePort"), "utf8").then((data) => data.split("\n")[0], () => null),
-      Boolean,
+      (port) => {
+        assert.equal(chrome.exitCode, null, `${browser} exited before DevTools started`);
+        return Boolean(port);
+      }, 300,
     );
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const page = targets.find(({type}) => type === "page");
