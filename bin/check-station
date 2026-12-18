@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Read the public station feed without collector or publisher credentials."""
+
+import argparse
+import json
+import math
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from time import sleep
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from canones_weather.site import public_feed  # noqa: E402
+from canones_weather.station import ARCHIVE_INTERVAL, HISTORY_FILES, instant, load_station  # noqa: E402
+
+STEP = timedelta(seconds=ARCHIVE_INTERVAL)
+ZONE = ZoneInfo(load_station()["timezone"])
+
+
+# Broad review thresholds for this site, never corrections to observations.
+LIMITS = {
+    "temperature_c": (-50, 55),
+    "humidity_pct": (0, 100),
+    "station_pressure_hpa": (700, 850),
+    "wind_speed_m_s": (0, 75),
+    "wind_gust_m_s": (0, 100),
+    "rain_mm": (0, 30),
+    "solar_w_m2": (0, 1600),
+}
+
+
+def audit(rows):
+    for field, (low, high) in LIMITS.items():
+        values = [row.get(field) for row in rows]
+        valid = [v for v in values if v is not None and low <= v <= high]
+        if len(valid) < len(rows):
+            print(f"::warning::{field} missing or outside {low}–{high} in {len(rows) - len(valid)} intervals")
+        if field in ("temperature_c", "station_pressure_hpa", "humidity_pct") and len(set(valid)) == 1:
+            print(f"::warning::{field} unchanged throughout recent history")
+    if any(instant(r["at"]).astimezone(ZONE).hour < 4 and (r.get("solar_w_m2") or 0) > 5 for r in rows):
+        print("::warning::Unexpected overnight solar radiation")
+    if any(
+        abs(b["temperature_c"] - a["temperature_c"]) > 10
+        for a, b in zip(rows, rows[1:])
+        if a.get("temperature_c") is not None and b.get("temperature_c") is not None
+    ):
+        print("::warning::Temperature changed by more than 10 °C in one interval")
+
+
+def check(config, daily):
+    feed = public_feed(config["environments"]["prod"]["data"])
+    current = feed["current.json"]
+    observed = instant(current["observed_at"]).astimezone(timezone.utc)
+    age = datetime.now(timezone.utc) - observed
+    if not -STEP <= age <= timedelta(minutes=config["stale_after_minutes"]):
+        raise ValueError(f"Stale or future observation at {observed}")
+    local = observed.astimezone(ZONE)
+    for cadence, boundary in (
+        ("hourly", observed.replace(minute=0, second=0, microsecond=0)),
+        ("daily", local.replace(hour=0, minute=0, second=0, microsecond=0)),
+    ):
+        tier = feed[HISTORY_FILES[cadence]]
+        if instant(tier["through"]) != boundary or not tier["rows"]:
+            raise ValueError(f"Missing or delayed {cadence} history")
+    rows = feed[HISTORY_FILES["recent"]]["rows"]
+    times = [instant(row["at"]) for row in rows]
+    if (
+        len(times) != timedelta(days=1) // STEP
+        or times[-1] != observed
+        or any(b - a != STEP for a, b in zip(times, times[1:]))
+    ):
+        raise ValueError("Incomplete or unordered recent history")
+    outdoor = current["outdoor"]
+    measurements = {**outdoor, **current["pressure"]}
+    # The current rain counter and recent interval amounts have different meanings.
+    for field in LIMITS.keys() - {"rain_mm"}:
+        value = measurements.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value) or value != rows[-1].get(field):
+            raise ValueError(f"Missing or inconsistent {field}")
+    print(f"{observed} ({current['deployment']['phase']}), {len(rows)} recent intervals")
+    if daily:
+        if outdoor.get("wind_direction_deg") is None or not 0 <= outdoor["wind_direction_deg"] <= 360:
+            print("::warning::Invalid wind direction")
+        audit(rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--daily", action="store_true", help="also review the last day of measurements")
+    args = parser.parse_args()
+    config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
+    # Retry once across an upload or a transient HTTP failure.
+    for attempt in range(2):
+        try:
+            check(config, args.daily)
+            break
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            if attempt:
+                raise SystemExit(f"Station health check failed: {error}") from error
+            sleep(10)

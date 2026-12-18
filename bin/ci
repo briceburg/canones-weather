@@ -2,11 +2,11 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-python_scripts=(bin/build-site bin/check-references bin/generate-sample bin/create-release)
+python_scripts=(bin/build-site bin/check-references bin/check-station bin/generate-sample bin/create-release)
 uv run --locked ruff check . "${python_scripts[@]}"
 uv run --locked ruff format --check . "${python_scripts[@]}"
 uv run --locked --group station pytest -q
-for source in site/{shared,canones}/assets/*.js; do
+for source in bin/*.mjs site/{shared,canones}/assets/*.js; do
   node --input-type=module --check < "$source"
 done
 bin/build-site

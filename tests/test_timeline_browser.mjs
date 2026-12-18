@@ -1,42 +1,11 @@
 import assert from "node:assert/strict";
-import {spawn, spawnSync} from "node:child_process";
 import {once} from "node:events";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {readFile} from "node:fs/promises";
 import {createServer} from "node:http";
-import {tmpdir} from "node:os";
-import {extname, join} from "node:path";
+import {extname} from "node:path";
 import test from "node:test";
-import {setTimeout as delay} from "node:timers/promises";
 import { DAY, HOUR } from "../site/canones/assets/timeline.js";
-
-const browser = ["chromium", "chromium-browser", "google-chrome"]
-  .find((command) => spawnSync(command, ["--version"], {stdio: "ignore"}).status === 0);
-
-async function waitFor(read, ready) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const value = await read();
-    if (ready(value)) return value;
-    await delay(50);
-  }
-  assert.fail("Timed out waiting for the chart or browser");
-}
-
-function devtools(socket) {
-  const pending = new Map();
-  let id = 0;
-  socket.addEventListener("message", ({data}) => {
-    const {id, result, error} = JSON.parse(data);
-    const request = pending.get(id);
-    if (!request) return;
-    pending.delete(id);
-    if (error) request.reject(new Error(error.message));
-    else request.resolve(result);
-  });
-  return (method, params) => new Promise((resolve, reject) => {
-    pending.set(++id, {resolve, reject});
-    socket.send(JSON.stringify({id, method, params}));
-  });
-}
+import { browser, waitFor, withBrowser } from "./browser.mjs";
 
 const root = new URL("../dist/canones/", import.meta.url);
 const read = (name) => readFile(new URL(name, root));
@@ -124,44 +93,7 @@ async function createSite(t, {fixture, config, anchor}) {
   return {origin, anchor, requests, historyRequests};
 }
 
-async function withBrowser(run) {
-  const profile = await mkdtemp(join(tmpdir(), "canones-timeline-"));
-  let chrome;
-  let socket;
-  try {
-    chrome = spawn(browser, [
-      "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run",
-      "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1280,1000", "about:blank",
-    ], {stdio: "ignore"});
-    const port = await waitFor(
-      () => readFile(join(profile, "DevToolsActivePort"), "utf8").then((data) => data.split("\n")[0], () => null),
-      Boolean,
-    );
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const page = targets.find(({type}) => type === "page");
-    socket = new WebSocket(page.webSocketDebuggerUrl);
-    await Promise.race([
-      once(socket, "open"),
-      once(socket, "error").then(() => assert.fail("Could not connect to Chromium")),
-    ]);
-    await run(devtools(socket));
-  } finally {
-    socket?.close();
-    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-      const exited = once(chrome, "exit");
-      chrome.kill();
-      await exited;
-    }
-    await rm(profile, {recursive: true, force: true, maxRetries: 3});
-  }
-}
-
-async function openTimeline(call, origin, now) {
-  async function evaluate(expression) {
-    const {result, exceptionDetails} = await call("Runtime.evaluate", {expression, returnByValue: true});
-    assert(!exceptionDetails, exceptionDetails?.exception?.description);
-    return result.value;
-  }
+async function openTimeline(call, evaluate, origin, now) {
   await call("Page.enable");
   await call("Emulation.setDeviceMetricsOverride", {width: 1280, height: 560, deviceScaleFactor: 1, mobile: false});
   await call("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
@@ -476,9 +408,9 @@ test("timeline loading, source selection, pointer ranges, refresh and mobile sha
   const feeds = await buildFeeds();
   const site = await createSite(t, feeds);
   const now = feeds.anchor + HOUR;
-  await withBrowser(async (call) => {
+  await withBrowser(async (call, evaluate) => {
     // Keep one session so selections and feed changes carry across scenarios.
-    const chart = await openTimeline(call, site.origin, now);
+    const chart = await openTimeline(call, evaluate, site.origin, now);
     const historyLength = await checkLazyLoad(chart, site, now);
     await checkSourceSelection(chart);
     await checkHistoryResolution(chart, site, now);
@@ -489,5 +421,5 @@ test("timeline loading, source selection, pointer ranges, refresh and mobile sha
     await checkArchiveChange(chart, feeds);
     await checkSampleMode(chart, feeds);
     await checkSharedLinkOnMobile(chart, historyLength);
-  });
+  }, {localFixture: true});
 });

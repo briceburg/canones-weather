@@ -3,6 +3,16 @@
 The dashboard and [public feeds](data.md) operate independently of weather
 networks. The pilot submits to neither CWOP nor Weather Underground.
 
+## Station health
+
+[Station health](../.github/workflows/station-health.yml) runs `bin/check-station`
+every 15 minutes. It retries once before failing on stale or inconsistent public
+data, missing primary readings or gaps in the last 24 hours of timestamps.
+Daily and manual runs add `--daily` for measurement warnings and run
+`node bin/check-dashboard.mjs` in Chrome to check both daily and seasonal charts.
+Warnings flag readings for review without modifying them. A passing check does
+not verify sensor placement, calibration or provenance for network uploads.
+
 ## Weather networks
 
 Complete [station commissioning](station.md#commissioning) first. The owner

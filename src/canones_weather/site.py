@@ -105,6 +105,16 @@ def render_html(source, station, station_url):
     return re.sub(r"\{\{ station\.(\w+) \}\}", lambda match: values[match[1]], source)
 
 
+def public_feed(feed, *, check_watermarks=True):
+    headers = {"User-Agent": "Canones Weather", "Cache-Control": "no-cache", "Accept-Encoding": "gzip"}
+    documents = {}
+    for path in ("current.json", *metadata.HISTORY_FILES.values()):
+        with urlopen(Request(urljoin(feed, path), headers=headers), timeout=10) as response:
+            documents[path] = load_snapshot(response.read())
+    metadata.validate_live_feed(documents, check_watermarks=check_watermarks)
+    return documents
+
+
 def check_pages_history(repo_root):
     if os.environ.get("CF_PAGES") != "1" or os.environ.get("CF_PAGES_BRANCH") != "main":
         return
@@ -114,21 +124,9 @@ def check_pages_history(repo_root):
 
     config = json.loads((repo_root / "site/shared/assets/site-config.json").read_text())
     feed = config["environments"]["prod"]["data"]
-    documents = {}
     try:
-        for path in ("current.json", *metadata.HISTORY_FILES.values()):
-            request = Request(
-                urljoin(feed, path),
-                headers={
-                    "User-Agent": "Canones Weather Pages",
-                    "Cache-Control": "no-cache",
-                    "Accept-Encoding": "gzip",
-                },
-            )
-            with urlopen(request, timeout=10) as response:
-                documents[path] = load_snapshot(response.read())
         # Public reads may span multiple uploads of the same live dataset.
-        metadata.validate_live_feed(documents, check_watermarks=False)
+        public_feed(feed, check_watermarks=False)
     except (OSError, ValueError, TypeError, KeyError) as error:
         url = getattr(error, "url", feed)
         raise SystemExit(f"Publish the station snapshots at {url} then retry the Pages build ({error}).") from error
