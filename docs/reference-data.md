@@ -34,7 +34,7 @@ Station names link to the observing sites on OpenStreetMap.
 | [Bodega Marine Laboratory, CA][bodega-map] (USW00093245) | NOAA U.S. Climate Reference Network daily and hourly observations, coastal Sonoma County | 19.2 m |
 | [Milwaukee Mitchell Airport, WI][milwaukee-map] (USW00014839) | NOAA daily observations in the Lake Michigan region | 203.3 m |
 | [Port de Sóller, Mallorca][soller-map] (B051A) | AEMET OpenData daily observations from September 2020 in the exported record | 5 m |
-| [Secco Spring, NM][secco-map] | Local station, with provenance and pilot status in its JSON | 2,151.888 m |
+| [Secco Spring, NM][secco-map] | Local station, with provenance and pilot status in its JSON | 2,147 m |
 
 [abiquiu-map]: https://www.openstreetmap.org/?mlat=36.2403&mlon=-106.4278#map=14/36.2403/-106.4278
 [valles-map]: https://www.openstreetmap.org/?mlat=35.8584&mlon=-106.5214#map=14/35.8584/-106.5214
@@ -46,7 +46,7 @@ Station names link to the observing sites on OpenStreetMap.
 [bodega-map]: https://www.openstreetmap.org/?mlat=38.3208&mlon=-123.0747#map=14/38.3208/-123.0747
 [milwaukee-map]: https://www.openstreetmap.org/?mlat=42.9550&mlon=-87.9044#map=14/42.9550/-87.9044
 [soller-map]: https://www.openstreetmap.org/?mlat=39.7956&mlon=2.6914#map=14/39.7956/2.6914
-[secco-map]: https://www.openstreetmap.org/?mlat=36.150028&mlon=-106.445500#map=14/36.150028/-106.445500
+[secco-map]: https://www.openstreetmap.org/?mlat=36.149844&mlon=-106.445310#map=14/36.149844/-106.445310
 
 Abiquiu Dam is about 207 m below Secco Spring. Gila Hot Springs is about 434 m
 below Secco Spring and provides a southwestern New Mexico monsoon comparison.

@@ -6,9 +6,10 @@ log_failure = True
 
 [Station]
     location = '''{{ weather_station.name }} pilot'''
-    latitude = 36.150028
-    longitude = -106.445500
-    altitude = {{ weather_elevation_m }}, meter
+    latitude = {{ weather_station.latitude }}
+    longitude = {{ weather_station.longitude }}
+    # Pressure reductions use the GW3000 barometer elevation.
+    altitude = {{ ((weather_elevation_m | float) + weather_station.barometer_height_m) | round(2) }}, meter
     station_type = EcowittHttp
 
 [EcowittHttp]

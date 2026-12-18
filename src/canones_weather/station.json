@@ -1,5 +1,8 @@
 {
   "id": "canones",
   "name": "Secco Spring",
+  "latitude": 36.149844,
+  "longitude": -106.445310,
+  "barometer_height_m": 5.1816,
   "timezone": "America/Denver"
 }
