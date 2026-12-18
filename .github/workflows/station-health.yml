@@ -27,4 +27,6 @@ jobs:
           node-version: '22'
       - name: Check deployed dashboard in Chrome
         if: env.DAILY == 'true'
+        env:
+          CHROME_BIN: google-chrome
         run: node bin/check-dashboard.mjs
