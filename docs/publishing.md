@@ -9,7 +9,9 @@ networks. The pilot submits to neither CWOP nor Weather Underground.
 hourly. It retries once before failing on observations older than 15 minutes,
 inconsistent feeds, missing primary readings or timestamp gaps in the past day.
 Daily and manual runs add `--daily` for measurement warnings and run
-`node bin/check-dashboard.mjs` in Chrome to verify fresh readings and a populated chart.
+`node bin/check-dashboard.mjs` in Chrome. The browser checks fresh local readings,
+then selects Valles Caldera and Santa Fe airport. It checks coverage dates and
+visible readings for each selected station in the 7-day and 30-day views.
 Warnings flag readings for review without modifying them. A passing check does
 not verify sensor placement, calibration or provenance for network uploads.
 
