@@ -176,7 +176,7 @@ def documents(manager, record, previous=None):
         "dataset_id": f"pilot-{generation_start}",
         "notice": (
             "Pilot observations: sensor placement is provisional. Earlier primary temperature and humidity may "
-            "come from the former garage WN32."
+            "come from the former garage WN32. Wunderground/CWOP publishing is disabled."
         ),
     }
     envelope = {"deployment": deployment, "schema_version": 1, "kind": "live"}

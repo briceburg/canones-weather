@@ -10,10 +10,8 @@ With Ansible installed, set these values in the ignored `.env`:
 
 - `WEATHER_PI_SSH`: the administrator's SSH target, in `user@host` form.
 - `WEATHER_GATEWAY_URL`: the gateway HTTP origin. The pinned driver uses HTTP.
-- `WEATHER_ELEVATION_M`: ground elevation in metres above sea level.
-  For [Secco Spring](../../docs/station.md), set this to `2147.07` before
-  deploying. WeeWX configuration adds the barometer height from station.json
-  once. Reload the exported environment after changing the ground elevation.
+- `WEATHER_ELEVATION_M`: [ground elevation](../../docs/station.md) in metres
+  (`2147.07` for Secco Spring). The template adds the barometer height.
 
 Prefer local DNS names for the gateway origin and SSH target. After router or
 DHCP changes, verify DNS and gateway access from the Pi, then redeploy with the
