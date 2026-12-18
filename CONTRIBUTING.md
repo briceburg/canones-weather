@@ -11,7 +11,7 @@ it replaces. Remove obsolete paths in the same change when safe.
 
 Run `bin/ci` for the full suite. Use Python 3.11+ with uv, Node.js 22.7+,
 Chrome or Chromium for browser tests, and OpenTofu 1.9+. See
-[repository conventions](AGENTS.md) for the validation policy.
+[testing guidelines](AGENTS.md#testing-and-validation) before adding tests.
 
 - **Python** — Run `uv run --locked ruff check .`, `uv run --locked ruff format --check .`
   and `uv run --locked --group station pytest -q`. Tests use isolated archives.

@@ -15,8 +15,10 @@
     - name: Validate collector configuration
       ansible.builtin.assert:
         that:
-          - weather_gateway is match('^http://[^/]+/?$')
-        fail_msg: The collector needs an HTTP gateway origin.
+          - weather_gateway | default('') is match('^http://[^/]+/?$')
+          - weather_station | default(none) is mapping
+          - weather_archive_interval | default(none) is integer and weather_archive_interval > 0
+        fail_msg: Use bin/pi deploy to supply the HTTP gateway origin, station settings and archive interval.
     - name: Check the installed uv executable
       ansible.builtin.command: /usr/local/bin/uv --version
       changed_when: false

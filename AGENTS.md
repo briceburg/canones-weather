@@ -2,9 +2,7 @@
 
 ## Scope and layout
 
-- Keep changes small, clear, and necessary for the current task. Remove disposable
-  experiments and check what each feature makes obsolete in code, tests,
-  configuration and documentation.
+- Follow the [contribution guidelines](CONTRIBUTING.md) and remove disposable experiments.
 - `src/canones_weather/` contains the gateway diagnostic CLI. Keep it dependency-free.
 - `deploy/raspberry-pi/` owns Ansible provisioning and the isolated WeeWX pilot. Preserve the
   existing radio-pad service when working on the shared Pi.
@@ -64,8 +62,6 @@
 - Prefer direct inspection or a bounded experiment while exploring a design.
 - Run checks appropriate to the change. Avoid unrelated or repeated test runs once
   checks pass unless new changes or evidence justify them.
-- `bin/ci` runs Ruff, focused Python tests, JavaScript syntax, site assembly, and
-  backend-disabled OpenTofu validation.
-  `bin/check-infra` runs infrastructure checks alone. Neither applies infrastructure.
+- See [validation](CONTRIBUTING.md#validation) for prerequisites and check commands.
 - Do not claim deployment, live sensor verification, or Pi access based on static
   validation. State what was actually checked and what remains unverified.
