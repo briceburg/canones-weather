@@ -28,12 +28,8 @@ import weewx.units
 from configobj import ConfigObj
 
 from canones_weather.station import (
-    ARCHIVE_INTERVAL as INTERVAL,
-)
-from canones_weather.station import (
-    HISTORY_RETENTION_SECONDS as LOOKBACK,
-)
-from canones_weather.station import (
+    ARCHIVE_INTERVAL,
+    HISTORY_RETENTION_SECONDS,
     archive_generation_start,
     instant,
     load_station,
@@ -94,9 +90,9 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
         if None in raw or any(value is None for value in raw.values()):
             raise ValueError("Incomplete SD CSV row; retry a complete download")
         epoch = int(raw["Timestamp"])
-        stamp = (epoch + INTERVAL // 2) // INTERVAL * INTERVAL
+        stamp = (epoch + ARCHIVE_INTERVAL // 2) // ARCHIVE_INTERVAL * ARCHIVE_INTERVAL
         candidate = stamp in missing and abs(epoch - stamp) <= MAX_ALIGNMENT_SECONDS
-        phase = epoch % INTERVAL // 60
+        phase = epoch % ARCHIVE_INTERVAL // 60
         if not candidate and (not phase or off_grid_minutes is None):
             continue
         try:
@@ -132,7 +128,7 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
             yield {
                 "dateTime": stamp,
                 "usUnits": weewx.METRICWX,
-                "interval": INTERVAL // 60,
+                "interval": ARCHIVE_INTERVAL // 60,
                 "_source_file": name,
                 "_logged_at": epoch,
                 **values,
@@ -143,16 +139,16 @@ def missing_intervals(query, first, last, now, *, mask=None):
     """Find holes within existing pilot history and away from the live boundary."""
     if first is None:
         return set()
-    start = max(first + 1, last - LOOKBACK)
-    stop = min(last - INTERVAL, int(now // INTERVAL) * INTERVAL - 2 * INTERVAL)
-    start = (start + INTERVAL - 1) // INTERVAL * INTERVAL
+    start = max(first + 1, last - HISTORY_RETENTION_SECONDS)
+    stop = min(last - ARCHIVE_INTERVAL, int(now // ARCHIVE_INTERVAL) * ARCHIVE_INTERVAL - 2 * ARCHIVE_INTERVAL)
+    start = (start + ARCHIVE_INTERVAL - 1) // ARCHIVE_INTERVAL * ARCHIVE_INTERVAL
     if mask is not None:
         begin, end = mask
         if not start <= begin <= end <= stop:
             raise ValueError("Simulated gap must fit inside the closed 90-day recovery window")
-        return set(range(begin, end + 1, INTERVAL))
+        return set(range(begin, end + 1, ARCHIVE_INTERVAL))
     existing = {row[0] for row in query("SELECT dateTime FROM archive WHERE dateTime BETWEEN ? AND ?", (start, stop))}
-    return set(range(start, stop + 1, INTERVAL)) - existing
+    return set(range(start, stop + 1, ARCHIVE_INTERVAL)) - existing
 
 
 def plan_recovery(snapshots):
@@ -282,7 +278,7 @@ def run(config, *, dry_run=False):
 
 def sd_inventory(read_file):
     info = json.loads(read_file("get_sdmmc_info"))
-    if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != INTERVAL // 60:
+    if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != ARCHIVE_INTERVAL // 60:
         raise ValueError("A healthy SD card with five-minute logging is required")
     return [
         item["name"]
@@ -357,9 +353,9 @@ def read_candidates(read_file, missing, zone, *, cache=None):
 def rain_audit(read_file, connection, zone, window):
     """Compare a closed archive window with bounds from original SD sample times."""
     start, end = window
-    if not 0 < end - start <= LOOKBACK:
+    if not 0 < end - start <= HISTORY_RETENTION_SECONDS:
         raise ValueError("Rain audit requires an increasing window of at most 90 days")
-    first, last = start - INTERVAL, end + INTERVAL
+    first, last = start - ARCHIVE_INTERVAL, end + ARCHIVE_INTERVAL
     months = {datetime.fromtimestamp(stamp, zone).strftime("%Y%m") for stamp in (*range(first, last, 86400), last)}
     counters = {}
     units = {"Piezo Yearly Rain(in)": Decimal("25.4"), "Piezo Yearly Rain(mm)": Decimal(1)}
@@ -395,7 +391,9 @@ def rain_audit(read_file, connection, zone, window):
         or stamps[0] > start
         or stamps[-1] < end
         or datetime.fromtimestamp(stamps[0], zone).year != datetime.fromtimestamp(stamps[-1], zone).year
-        or any(b // 60 - a // 60 != INTERVAL // 60 or counters[b] < counters[a] for a, b in zip(stamps, stamps[1:]))
+        or any(
+            b // 60 - a // 60 != ARCHIVE_INTERVAL // 60 or counters[b] < counters[a] for a, b in zip(stamps, stamps[1:])
+        )
     ):
         raise ValueError("SD rain audit needs uninterrupted counter samples without a reset, bracketing the window")
     inner_start = next(stamp for stamp in stamps if stamp >= start)
@@ -409,7 +407,7 @@ def rain_audit(read_file, connection, zone, window):
         "SELECT dateTime, rain, usUnits FROM archive WHERE dateTime > ? AND dateTime <= ? ORDER BY dateTime",
         (start, end),
     ).fetchall()
-    complete = [row[0] for row in archive] == list(range(start + INTERVAL, end + 1, INTERVAL)) and all(
+    complete = [row[0] for row in archive] == list(range(start + ARCHIVE_INTERVAL, end + 1, ARCHIVE_INTERVAL)) and all(
         row[1] is not None for row in archive
     )
     archive_total = (
@@ -447,7 +445,7 @@ def replay(archive, sd_directory, *, mask=None, rain_window=None):
         if last is None:
             raise ValueError("Replay requires a nonempty SQLite archive")
         # Use the saved archive boundary so a replay does not depend on when it is run.
-        missing = missing_intervals(connection.execute, first, last, last + INTERVAL, mask=mask)
+        missing = missing_intervals(connection.execute, first, last, last + ARCHIVE_INTERVAL, mask=mask)
         rain = rain_audit(read_file, connection, zone, rain_window) if rain_window else None
     records, failures, off_grid_minutes = read_candidates(read_file, missing, zone)
     return {
@@ -465,7 +463,7 @@ def replay(archive, sd_directory, *, mask=None, rain_window=None):
 def archive_stamp(value):
     try:
         stamp = datetime.fromisoformat(value)
-        if stamp.tzinfo is not None and stamp.timestamp() % INTERVAL == 0:
+        if stamp.tzinfo is not None and stamp.timestamp() % ARCHIVE_INTERVAL == 0:
             return int(stamp.timestamp())
     except (ValueError, OverflowError, OSError):
         pass

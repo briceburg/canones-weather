@@ -138,7 +138,7 @@ def test_export_reuses_closed_tiers_until_recovery_changes_them(tmp_path, databa
         assert previous["rows"][0]["temperature_c"] == 3
 
 
-def recovery_config(root, database, output, **options):
+def recovery_config(root, database_name, output, **options):
     return ConfigObj(
         {
             "WEEWX_ROOT": str(root),
@@ -151,8 +151,8 @@ def recovery_config(root, database, output, **options):
                     "manager": "weewx.manager.DaySummaryManager",
                 }
             },
-            "Databases": {"archive_sqlite": {"database_name": database["database_name"], "database_type": "SQLite"}},
-            "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite"}},
+            "Databases": {"archive_sqlite": {"database_name": database_name, "database_type": "SQLite"}},
+            "DatabaseTypes": {"SQLite": {"driver": "weedb.sqlite", "SQLITE_ROOT": str(root)}},
         }
     )
 
@@ -161,7 +161,7 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     with open_archive(database) as manager:
         manager.addRecord([record(START), record(START + 1200)])
         export(manager, record(START + 1200), tmp_path / "public")
-    config = recovery_config(tmp_path, database, tmp_path / "public")
+    config = recovery_config(tmp_path, "archive.sdb", tmp_path / "public")
     bodies = {
         "202611A.csv": sd_file([(START, {})]),
         "202611Allsensors_B.csv": sd_file([(START + 305, {}), (START + 600, {})], auxiliary=True),
@@ -315,7 +315,10 @@ def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, o
     publish(publisher, state_dir=state)
 
     config = recovery_config(
-        tmp_path, database, publisher["source_root"], recovery_boundary=str(state / "recovery-boundary.json")
+        tmp_path,
+        database["database_name"],
+        publisher["source_root"],
+        recovery_boundary=str(state / "recovery-boundary.json"),
     )
     name = "202611A.csv"
     files = {
