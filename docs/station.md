@@ -36,16 +36,10 @@ Allow extra time for initial uploads and outage recovery.
 
 ## Sensor mapping
 
-Use the WS90 for outdoor weather fields. A WN32 overrides WS90 temperature and
-humidity in the gateway; use a WN31 auxiliary channel for garage readings instead.
-Verify channel mapping and loss/fallback behavior using actual values, not sensor
-IDs alone. The garage WN31 uses channel 1. Select **Garage** under **Chart
-sources** in the dashboard’s Temperature view to plot its readings separately
-from the outdoor station.
-
-Wunderground and CWOP submissions require verified outdoor observations,
-supported derived values, and valid station metadata. Keep upload services
-disabled until mapping is verified; exclude indoor and garage temperatures.
+The WS90 supplies outdoor observations. The garage WN31 uses auxiliary
+channel 1. A WN32 overrides primary outdoor temperature and humidity.
+Verify channel mapping and fallback behavior with actual readings during
+sensor loss.
 
 ## Gateway SD logging
 
@@ -66,10 +60,6 @@ values already in W/m² bypass the live lux correction.
    rainfall, wind, elevation, and pressure configuration.
 3. Keep verified observations in a separate dataset. Confirm its public values
    and timestamps before removing the pilot notice.
-4. Configure Wunderground/CWOP station identities and credentials separately,
-   and inspect the actual outbound fields before enabling submissions.
-
-After activation, verify CWOP/MADIS station lookup and quality-control results,
-and add the assigned public station links to this document. Follow
-[publishing and discovery](publishing.md) for contribution and indexing details;
-CWOP distribution is separate from enrollment in GHCN-Daily.
+4. Inspect outbound fields for each network. Exclude pilot, recovered,
+   reference, garage and indoor readings. Follow [publishing and discovery](publishing.md)
+   for registration and verification.

@@ -40,9 +40,6 @@ Open the [hub](http://localhost:8000/hub/) or
 [station dashboard](http://localhost:8000/canones/). No gateway or cloud account
 is needed to explore the sample site.
 
-See [historical controls and source methods](docs/reference-data.md) or
-[publishing and discovery](docs/publishing.md) for data provenance and contribution channels.
-
 ## Have an Ecowitt gateway?
 
 The included read-only tool retrieves observations and sensor information from a
@@ -71,6 +68,9 @@ gateway settings or upload observations. Sensor information covers the first inv
 | [Raspberry Pi setup](deploy/raspberry-pi/README.md) | Isolated WeeWX pilot, preflight, and local data snapshots |
 | [Website](site/README.md) | Shared design, local previews, and charting |
 | [Public data](docs/data.md) | Observation and history format |
+| [Recovery](docs/disaster-recovery.md) | Outages, archive gaps and SD replay |
+| [References](docs/reference-data.md) | Historical controls and source methods |
+| [Publishing](docs/publishing.md) | Weather networks and web discovery |
 | [Hosting](opentofu/README.md) | Cloudflare Pages/R2 setup with separate prod/notprod environments |
 
 ## Contributing

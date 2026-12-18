@@ -3,7 +3,8 @@
 ## Scope and layout
 
 - Keep changes small, clear, and necessary for the current task. Remove disposable
-  experiments rather than carrying them into production scaffolding.
+  experiments and check what each feature makes obsolete in code, tests,
+  configuration and documentation.
 - `src/canones_weather/` contains the gateway diagnostic CLI. Keep it dependency-free.
 - `deploy/raspberry-pi/` owns Ansible provisioning and the isolated WeeWX pilot. Preserve the
   existing radio-pad service when working on the shared Pi.
