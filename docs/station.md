@@ -3,17 +3,24 @@
 | Setting | Value |
 | --- | --- |
 | Location | Cañones, New Mexico |
-| Latitude, longitude | `36.150028, -106.445500` |
+| Latitude, longitude | `36.149844, -106.445310` |
 | Time zone | `America/Denver` |
 | Outdoor array | Ecowitt WS90 |
 | Gateway | GW3000, second-story room, Ethernet; address configured locally |
-| WS90 mounting | Pole in a semi-open area, 18 ft (5.5 m) above ground |
-| Ground elevation | 7,060 ft (2,151.888 m); distinct from mounting height |
+| WS90 mounting | Pole in a semi-open area, 17 ft (5.18 m) above ground |
+| Ground elevation | About 7,044 ft (2,147 m) at the station coordinates |
+| GW3000 barometer | Approximately level with the WS90, about 7,061 ft (2,152 m) above sea level |
 | Collector host | Raspberry Pi shared with radio-pad |
 
 Report wind at its measured mounting height and exposure; do not apply an
-assumed height correction. Ground elevation is required for pressure calibration
-and weather-network station metadata.
+assumed height correction. The [USGS terrain estimate](https://epqs.nationalmap.gov/v1/json?x=-106.445310&y=36.149844&units=Meters&wkid=4326)
+is 2,147.07 m. A ground-level device reported 2,144 m. Steep terrain makes
+the estimate sensitive to horizontal position. Neither value is surveyed.
+
+Use ground elevation for station registration where requested. WeeWX adds
+the estimated GW3000 offset of 17 ft to ground elevation for pressure
+calculations. The offset describes the barometer relative to the ground at
+the station coordinates, regardless of the ground level at the house.
 
 ## Collection requirements
 

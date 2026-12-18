@@ -10,9 +10,10 @@ from urllib.request import Request, urlopen
 
 from canones_weather.jsonio import load_snapshot
 from canones_weather.reference import HOURLY_METRICS, STATIONS, USCRN_STATIONS
-from canones_weather.station import HISTORY_FILES, load_station, validate_live_feed
+from canones_weather.station import HISTORY_FILES, METADATA_PATH, load_station, validate_live_feed
 
-STATION_LOCATION = (36.150028, -106.4455)
+_location = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+STATION_LOCATION = (_location["latitude"], _location["longitude"])
 REFERENCE_GROUPS = {
     "Regional": (
         ("abiquiu", "Abiquiu Dam", "NM", "#66bfdc", (2, 4)),
