@@ -3,6 +3,8 @@
   "name": "Secco Spring",
   "latitude": 36.149844,
   "longitude": -106.445310,
+  "ground_elevation_m": 2147.07,
   "barometer_height_m": 5.1816,
+  "anemometer_height_m": 5.1816,
   "timezone": "America/Denver"
 }

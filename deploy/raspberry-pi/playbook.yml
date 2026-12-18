@@ -17,11 +17,25 @@
       ansible.builtin.assert:
         that:
           - weather_gateway is match('^http://[^/]+/?$')
-          - weather_elevation_m is defined
-          - weather_elevation_m | string is match('^-?[0-9]+(?:\.[0-9]+)?$')
-          - weather_elevation_m | float >= -500
-          - weather_elevation_m | float <= 9000
-        fail_msg: The collector needs an HTTP gateway origin and ground elevation in metres.
+        fail_msg: The collector needs an HTTP gateway origin.
+    - name: Validate station coordinates and elevations
+      ansible.builtin.assert:
+        that:
+          - measurements | reject('number') | list | length == 0
+          - measurements | select('boolean') | list | length == 0
+          - -90 <= weather_station.latitude <= 90
+          - -180 <= weather_station.longitude <= 180
+          - -500 <= weather_station.ground_elevation_m <= 9000
+          - weather_station.barometer_height_m >= 0
+          - weather_station.anemometer_height_m >= 0
+        fail_msg: Check coordinates, ground elevation and instrument heights in station.json.
+      vars:
+        measurements:
+          - "{{ weather_station.latitude }}"
+          - "{{ weather_station.longitude }}"
+          - "{{ weather_station.ground_elevation_m }}"
+          - "{{ weather_station.barometer_height_m }}"
+          - "{{ weather_station.anemometer_height_m }}"
     - name: Check the installed uv executable
       ansible.builtin.command: /usr/local/bin/uv --version
       changed_when: false

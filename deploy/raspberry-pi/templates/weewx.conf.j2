@@ -9,7 +9,7 @@ log_failure = True
     latitude = {{ weather_station.latitude }}
     longitude = {{ weather_station.longitude }}
     # Pressure reductions use the GW3000 barometer elevation.
-    altitude = {{ ((weather_elevation_m | float) + weather_station.barometer_height_m) | round(2) }}, meter
+    altitude = {{ (weather_station.ground_elevation_m + weather_station.barometer_height_m) | round(2) }}, meter
     station_type = EcowittHttp
 
 [EcowittHttp]
