@@ -16,7 +16,9 @@ STATION = load_station()
 ZONE = ZoneInfo(STATION["timezone"])
 THROUGH = datetime(2026, 8, 15, 18, tzinfo=timezone.utc)
 START = date(2024, 1, 1)
+PRESSURE_FIELDS = ("station_pressure_hpa", "sea_level_pressure_hpa", "altimeter_hpa")
 FIELDS = (
+    *PRESSURE_FIELDS,
     "temperature_c",
     "garage_temperature_c",
     "humidity_pct",
@@ -43,10 +45,14 @@ def observation(timestamp):
     cloudy = 0.4 if storm else 0.85 + 0.15 * math.sin(day * 0.6) ** 2
     temperature = 10 + 13 * summer + 7 * math.sin(2 * math.pi * (hour - 9) / 24) + 2 * math.sin(day * 0.4)
     wind = max(0, 2 + 2 * (local.month in (3, 4, 5)) + 1.5 * math.sin(day * 0.7 + hour * 0.3))
+    pressure = 784 + 5 * math.sin(timestamp / 65000) + math.cos(hour * math.pi / 6)
     row = dict(
         zip(
             FIELDS,
             (
+                pressure,
+                pressure + 243 - temperature * 0.8,
+                pressure + 234,
                 temperature,
                 13 + 9 * summer + 3 * math.sin(2 * math.pi * (hour - 12) / 24),
                 max(10, min(100, 50 - temperature + (25 if storm else 0))),
@@ -116,11 +122,20 @@ def main():
         **envelope,
         "station": STATION,
         "observed_at": iso(stop),
+        "pressure": {
+            "source": "Synthetic sample observations",
+            **{field: latest[field] for field in PRESSURE_FIELDS},
+            "station_change_3h_hpa": latest["station_pressure_hpa"] - recent[-37]["station_pressure_hpa"],
+        },
         "garage": {"source": "Synthetic sample observations", "temperature_c": latest["garage_temperature_c"]},
         "outdoor": {
             "source": "Synthetic sample observations",
             "verified": False,
-            **{field: latest[field] for field in FIELDS if field not in ("rain_mm", "garage_temperature_c")},
+            **{
+                field: latest[field]
+                for field in FIELDS
+                if field not in (*PRESSURE_FIELDS, "rain_mm", "garage_temperature_c")
+            },
             "wind_direction_deg": 225.0,
             "rain_today_mm": sum(row["rain_mm"] for row in today)
             if all(row["rain_mm"] is not None for row in today)

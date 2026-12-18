@@ -1,6 +1,7 @@
 // Summaries of observed days, not estimates for missing days or climate normals.
 const numeric = (value) => typeof value === "number" && Number.isFinite(value);
 const fields = {
+  station_pressure_hpa: "mean", sea_level_pressure_hpa: "mean", altimeter_hpa: "mean",
   temperature_c: "mean", temperature_min_c: "mean", temperature_max_c: "mean",
   garage_temperature_min_c: "mean", garage_temperature_max_c: "mean",
   solar_w_m2: "mean", humidity_pct: "mean", wind_speed_m_s: "mean", wind_gust_m_s: "max", rain_mm: "sum",

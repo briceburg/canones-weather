@@ -7,7 +7,7 @@
 | Time zone | `America/Denver` |
 | Outdoor array | Ecowitt WS90 |
 | Gateway | GW3000, second-story room, Ethernet; address configured locally |
-| WS90 mounting | Pole in a small clearing, about 16 ft (4.9 m) above ground |
+| WS90 mounting | Pole in a semi-open area, 18 ft (5.5 m) above ground |
 | Ground elevation | 7,060 ft (2,151.888 m); distinct from mounting height |
 | Collector host | Raspberry Pi shared with radio-pad |
 
@@ -93,3 +93,14 @@ After activation, verify CWOP/MADIS station lookup and quality-control results,
 and add the assigned public station links to this document. Follow
 [publishing and discovery](publishing.md) for contribution and indexing details;
 CWOP distribution is separate from enrollment in GHCN-Daily.
+
+### Comparison sensors
+
+Keep a shaded, ventilated exterior WN31 on a separate auxiliary channel from
+Garage. Compare concurrent readings across sun, overnight cooling and wind
+conditions. Keep WS90 as the primary outdoor source. The WS90 measures wind
+ultrasonically and rain with a piezoelectric sensor. A level WH40H can provide
+independent tipping-bucket totals. Record exposure, maintenance, outages,
+resets, rates and totals across several storms before adjusting any gains.
+Keep the two rain series separate and retain the WS90 piezo mapping for
+submissions. See [rain validation](https://github.com/briceburg/canones-weather/issues/7).

@@ -18,6 +18,7 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
         {"dateTime": yesterday + 36600, "outTemp": 86.0, "rain": 0.2, "windGust": 10.0, "radiation": 300.0},
         {"dateTime": today + 300, "outTemp": None, "rain": None, "windGust": None, "radiation": None},
     ]
+    records[0]["pressure"] = 23.25
     records[0]["extraTemp1"] = 41.0
     records[1]["extraTemp1"] = 50.0
     for record in records:
@@ -52,6 +53,10 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path)
     assert day["temperature_max_c"] == pytest.approx(30.0)
     assert day["rain_mm"] == pytest.approx(7.62)
     assert day["solar_w_m2"] == pytest.approx(200.0)
+    # US archive pressure is measured in inHg. Earlier rows can lack both reductions.
+    assert day["station_pressure_hpa"] == pytest.approx(23.25 * 33.8638867)
+    assert day["sea_level_pressure_hpa"] is None and day["altimeter_hpa"] is None
+    assert current["pressure"]["station_change_3h_hpa"] is None
     assert day["wind_gust_m_s"] == pytest.approx(4.4704)
     assert any(row["temperature_c"] is None and row["rain_mm"] is None for row in history["hourly"]["rows"])
 

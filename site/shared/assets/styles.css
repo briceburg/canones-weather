@@ -447,6 +447,14 @@ p {
 .metric {
   padding: 17px 5px;
 }
+.pressure-card {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+}
+#pressure-options {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
 .metric:nth-child(-n + 2) {
   border-bottom: 1px solid var(--line);
 }
@@ -543,6 +551,7 @@ p {
 }
 .chart-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
 }
 .chart-tabs button {

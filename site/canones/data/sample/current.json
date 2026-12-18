@@ -7,6 +7,13 @@
     "timezone": "America/Denver"
   },
   "observed_at": "2026-08-15T18:00:00Z",
+  "pressure": {
+    "source": "Synthetic sample observations",
+    "station_pressure_hpa": 787.628,
+    "sea_level_pressure_hpa": 1008.9399,
+    "altimeter_hpa": 1021.628,
+    "station_change_3h_hpa": 1.7655
+  },
   "garage": {
     "source": "Synthetic sample observations",
     "temperature_c": 21.0072

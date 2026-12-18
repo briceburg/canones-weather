@@ -36,7 +36,13 @@ def number(value):
 
 
 # The durable detail contains the same measurement fields as the recent chart feed.
+PRESSURE_FIELDS = (
+    ("station_pressure_hpa", "pressure", "avg", "mbar"),
+    ("sea_level_pressure_hpa", "barometer", "avg", "mbar"),
+    ("altimeter_hpa", "altimeter", "avg", "mbar"),
+)
 HISTORY_FIELDS = (
+    *PRESSURE_FIELDS,
     ("temperature_c", "outTemp", "avg", "degree_C"),
     ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
     ("humidity_pct", "outHumidity", "avg", "percent"),
@@ -170,7 +176,7 @@ def documents(manager, record, previous=None):
         "dataset_id": f"pilot-{generation_start}",
         "notice": (
             "Pilot observations: sensor placement is provisional. Earlier primary temperature and humidity may "
-            "come from the former garage WN32. Wunderground/CWOP publishing is disabled."
+            "come from the former garage WN32."
         ),
     }
     envelope = {"deployment": deployment, "schema_version": 1, "kind": "live"}
@@ -204,11 +210,22 @@ def documents(manager, record, previous=None):
             aggregate = weewx.xtypes.get_aggregate("rain", TimeSpan(day_start, timestamp), "sum", manager)
             rain_today = weewx.units.convert(aggregate, "mm")[0]
             rain_source = "complete_archive"
+    # Recent history has a slot for each five-minute interval, even across gaps.
+    recent = history["recent"]["rows"]
+    earlier = recent[-37]["station_pressure_hpa"] if len(recent) >= 37 else None
+    pressure = number(metric.get("pressure"))
     current = {
         **envelope,
         "station": station,
         "observed_at": iso(timestamp),
         "generation_started_at": iso(generation_start),
+        "pressure": {
+            "source": "GW3000 absolute pressure",
+            **{field: number(metric.get(obs)) for field, obs, _, _ in PRESSURE_FIELDS},
+            "station_change_3h_hpa": number(pressure - earlier)
+            if pressure is not None and earlier is not None
+            else None,
+        },
         "garage": {
             "source": "GW3000 WN31 channel 1",
             "temperature_c": number(metric.get("extraTemp1")),
