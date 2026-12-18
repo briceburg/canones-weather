@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -11,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from canones_weather.reference import STATIONS, USCRN_STATIONS, download  # noqa: E402
+from canones_weather.reference import DAY, HOUR, STATIONS, USCRN_HOURLY_FIELDS, USCRN_STATIONS, ZONE, download  # noqa: E402
 
 REFRESH_NEEDED = 3
 STATION_COVERAGE_LIMITS = {("abiquiu", "daily"): timedelta(days=45)}
@@ -29,7 +30,7 @@ def check(data, key, now, hourly):
         coverage_limit = timedelta(hours=6)
         future_tolerance = timedelta(minutes=5)
     else:
-        coverage_age = now.date() - date.fromisoformat(cutoff)
+        coverage_age = now.astimezone(ZONE).date() - date.fromisoformat(cutoff)
         provider = STATIONS[key].get("provider")
         coverage_limit = timedelta(days=DAILY_PROVIDER_LAG_DAYS.get(provider, 21))
         future_tolerance = timedelta()
@@ -45,6 +46,37 @@ def check(data, key, now, hourly):
     )
 
 
+def coverage(data, key, now, hourly):
+    fields = {"high": ("temperature_max_c",), "low": ("temperature_min_c",), "rain": ("rain_mm",)}
+    if hourly:
+        fields = {field: (field,) for field, _, _ in USCRN_HOURLY_FIELDS}
+        end, step, size, target = now.replace(minute=0, second=0, microsecond=0), HOUR, 24, 18
+    else:
+        fields["high+low"] = fields["high"] + fields["low"]
+        for metric in STATIONS[key].get("additional_metrics", ()):
+            fields[metric] = ("wind_speed_m_s" if metric == "wind" else "humidity_pct",)
+        end, step, size, target = now.astimezone(ZONE).date(), DAY, 30, 24
+    start = end - (size - 1) * step
+    seen = {name: set() for name in fields}
+    for row in data["hourly" if hourly else "daily"]:
+        at = datetime.fromisoformat(row["at"]) + HOUR if hourly else date.fromisoformat(row["at"][:10])
+        if at > end:
+            continue
+        for name, columns in fields.items():
+            if all(type(row.get(c)) in (int, float) and math.isfinite(row[c]) for c in columns):
+                seen[name].add(at)
+    through = min(
+        end,
+        datetime.fromisoformat(data["available_through"]) if hourly else date.fromisoformat(data["available_through"]),
+    )
+    expected = max(0, (through - start) // step + 1)
+    for name, dates in seen.items():
+        latest = max(dates, default=None)
+        count = sum(start <= at <= through for at in dates)
+        gaps = expected - count
+        yield name, latest, count, size, target, gaps
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hourly", action="store_true", help="Check hourly feeds instead of daily feeds")
@@ -54,6 +86,7 @@ def main():
     now = datetime.now(timezone.utc)
     refresh_needed = False
     warning = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
+    summary = ["| Feed | Retrieved | Field | Latest | Coverage | Target | Gaps |", "|---|---|---|---|---|---|---|"]
     for key in USCRN_STATIONS if args.hourly else STATIONS:
         path = f"hourly/{key}" if args.hourly else key
         try:
@@ -68,9 +101,24 @@ def main():
                     f"{warning}{path}: observations through {cutoff} exceed the {exceeded_limit} coverage limit.",
                     file=sys.stderr,
                 )
+            problems = []
+            for field, latest, count, size, target, gaps in coverage(data, key, now, args.hourly):
+                detail = f"{field} {count}/{size} (target {target}, {gaps} gaps)"
+                print(f"{path}: {detail}, latest {latest}")
+                if count < target or gaps:
+                    problems.append(detail)
+                summary.append(
+                    f"| {path} | {retrieved.isoformat()} | {field} | {latest or '—'} | {count}/{size} | {target} | {gaps} |"
+                )
+            if problems:
+                print(f"{warning}{path}: {', '.join(problems)}", file=sys.stderr)
         except (OSError, KeyError, TypeError, ValueError) as error:
             refresh_needed = True
+            summary.append(f"| {path} | Invalid or unavailable | | | | | |")
             print(f"{path}: {error}", file=sys.stderr)
+    if output := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(output, "a") as stream:
+            print(*summary, sep="\n", file=stream)
     if args.hourly and refresh_needed:
         return REFRESH_NEEDED
     return int(refresh_needed)

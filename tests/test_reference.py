@@ -32,6 +32,7 @@ def test_hourly_freshness_distinguishes_upstream_lag_from_stale_retrieval(
                 "source": {"id": key},
                 "retrieved_at": (now - timedelta(hours=age)).isoformat(),
                 "available_through": (now - timedelta(hours=lag)).isoformat(),
+                "hourly": [{"at": (now - timedelta(hours=lag + 1)).isoformat(), "rain_mm": 0}],
             }
         )
 
@@ -255,3 +256,23 @@ def test_soller_refresh_reuses_archive_and_retries_rate_limit(monkeypatch):
     assert result["daily"][-2]["rain_mm"] is None
     assert result["daily"][-1]["rain_mm"] == 4.5
     assert result["available_through"] == "2026-11-27"
+
+
+def test_recent_download_warns_on_missing_extreme_but_counts_dry_days(monkeypatch, capsys, tmp_path):
+    now = datetime.now(timezone.utc)
+    end = now.astimezone(reference.ZONE).date()
+    rows = {end - timedelta(days=i): {"temperature_min_c": 0, "temperature_max_c": 1, "rain_mm": 0} for i in range(30)}
+    del rows[end]["temperature_max_c"]
+    data = document({"id": "abiquiu"}, rows, min(rows), end)
+    monkeypatch.setattr(reference, "STATIONS", {"abiquiu": {}})
+    monkeypatch.setattr(reference, "download", lambda url: json.dumps(data))
+    monkeypatch.setattr(sys, "argv", ["check-references"])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    script = Path(__file__).resolve().parents[1] / "bin/check-references"
+    assert runpy.run_path(str(script))["main"]() == 0
+    warnings = capsys.readouterr().err
+    assert "high+low 29/30" in warnings and "rain" not in warnings
+    assert f"| rain | {end} | 30/30" in summary.read_text()
+    assert f"| high | {end - timedelta(days=1)} | 29/30" in summary.read_text()
