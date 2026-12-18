@@ -1,7 +1,7 @@
 # Publishing and discovery
 
 The dashboard and [public feeds](data.md) operate independently of weather
-networks. The pilot submits to neither CWOP nor Weather Underground.
+networks. Both upload services are disabled by default.
 
 ## Weather networks
 
@@ -14,10 +14,34 @@ Submit only verified local outdoor observations and supported derived values.
   disclose other distribution routes if requested, then check station lookup,
   received observations and quality flags in [MADIS](https://madis.ncep.noaa.gov/madis_cwop.shtml).
   CWOP participation does not enroll a station in GHCN-Daily.
-- **Weather Underground** provides a public station page. Compare its received
-  values and timestamps with the local archive.
+- **[Weather Underground](https://www.wunderground.com/member/devices)** issues
+  a device ID and station key. Keep the account password out of WeeWX.
 
-Record verified station IDs and links in [station notes](station.md).
+### Enable one network at a time
+
+Keep the [network settings](../.env.example) in the ignored `.env` (mode `0600`).
+Set `WEATHER_WU_ID` and `WEATHER_WU_KEY` or `WEATHER_CWOP_ID` and
+`WEATHER_CWOP_PASSCODE` (default `-1` for citizen stations). Registration alone
+does not enable uploads.
+
+After verifying WS90 mapping, sensor loss, units and rain, set
+`WEATHER_WS90_VERIFIED=true` and either `WEATHER_WU_ENABLED=true` or
+`WEATHER_CWOP_ENABLED=true`. Reload the environment and
+[deploy](../deploy/raspberry-pi/README.md#configure-and-deploy). Deployment
+requires a reporting WS90 alone on the primary sensor page and a piezo year
+counter. This is a deployment check. Disable both and redeploy before changing
+sensors, then repeat commissioning. Keep WeeWX debug logging off.
+
+WeeWX sends only new, complete software intervals after startup. The mixed
+public archive stays labeled pilot. Neither service replays it or uses it to
+fill precipitation gaps. Rain totals resume as contiguous live intervals
+cover the hour, local day or trailing 24 hours. WU uses five-minute records
+and calculated sea-level pressure. CWOP uses ten-minute posting and the
+altimeter setting. Both exclude garage, indoor and reference observations.
+
+Compare UTC times, pressure, temperature, wind and rain against the received
+reports before recording IDs and links in [station notes](station.md).
+To stop a feed, set its enable switch to `false` and redeploy.
 
 ## Web discovery
 
