@@ -16,3 +16,30 @@ jobs:
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    steps:
+      - name: Check last successful scheduled freshness runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow reference-freshness.yml \
+            --event schedule --status success --created ">=$(date -u -d '36 hours ago' +%FT%TZ)" \
+            --limit 20 --json databaseId --jq '.[].databaseId')
+          hourly=false daily=false
+          for run in $runs; do
+            job=$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '
+              .jobs[] | select(.conclusion == "success") |
+              select(.name == "daily" or (.name == "hourly" and (.completedAt | fromdateiso8601) > now - 9*3600)) |
+              .name')
+            if [[ $job == hourly ]]; then hourly=true; fi
+            if [[ $job == daily ]]; then daily=true; fi
+            if $hourly && $daily; then break; fi
+          done
+          $hourly || echo "::warning::No successful scheduled hourly reference check in 9 hours"
+          $daily || echo "::warning::No successful scheduled daily reference check in 36 hours"

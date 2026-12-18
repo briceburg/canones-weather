@@ -200,6 +200,23 @@ when its normal reporting cadence differs from the provider's.
 `bin/check-references` and `bin/check-references --hourly` can also run on an
 independent scheduler without publishing credentials.
 
+The Actions summary separates retrieval from each field’s latest observation.
+Comparison targets are 24 of 30 reporting dates through today in Denver and
+18 of 24 completed UTC hours (interval ends). Gaps count missing slots through
+the feed’s last observation, excluding trailing provider lag. A missing field
+or low count warns without triggering refresh. Temperature pairs require both
+extremes on the same date. Reported zero rain counts.
+
+Keep sparse Abiquiú, Bodega and Sóller histories for historical comparisons.
+For recent New Mexico coverage, compare Valles Caldera separately. Same-station
+ACIS airport data can be earlier than GHCN. Verify reporting days, units and
+flags before supplementing missing records, and never replace rejected values.
+
+The hourly refresh workflow independently checks successful scheduled freshness
+runs. It warns after 9 hours without an hourly check or 36 hours without a daily
+check. Manual runs do not reset these timers. If GitHub stops scheduling both
+workflows, detection requires an external monitor.
+
 GitHub can disable public-repository schedules after 60 days without repository
 activity. Watch workflow results and configure GitHub failure notifications;
 manual dispatch is available after re-enabling a disabled schedule. Do not create
