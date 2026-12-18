@@ -97,7 +97,7 @@ async function buildFeeds() {
   return {anchor, deployment, fixture, config};
 }
 
-function createSite(fixture) {
+async function createSite(t, {fixture, config, anchor}) {
   const mime = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"};
   const requests = new Set();
   const historyRequests = () => [...requests].filter((path) => path.startsWith("/feed/history/"));
@@ -116,7 +116,12 @@ function createSite(fixture) {
       res.writeHead(404).end();
     }
   });
-  return {server, requests, historyRequests};
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  Object.assign(config.environments.prod, {station: origin, data: "/feed/", reference_feed: origin + "/references/"});
+  return {origin, anchor, requests, historyRequests};
 }
 
 async function withBrowser(run) {
@@ -300,7 +305,6 @@ async function checkHistoryResolution({ evaluate, setDates, view, click }, {anch
   await click('[data-period="month"]');
   const daily = await waitFor(view, (v) => v?.resolution === "Daily summaries" && v.bounds[0] === now - 30 * DAY);
   assert.deepEqual(daily.bounds, [now - 30 * DAY, now]);
-  assert.equal(daily.resolution, "Daily summaries");
 }
 
 async function checkPointerSelection({ click, waitForSeries, centerChart, view, drag, address }, now) {
@@ -468,34 +472,22 @@ async function checkSharedLinkOnMobile({ click, setDates, evaluate, address, cal
 test("timeline loading, source selection, pointer ranges, refresh and mobile sharing", {
   skip: browser ? false : "Chromium or Chrome is required for the pointer regression",
   timeout: 25000,
-}, async () => {
+}, async (t) => {
   const feeds = await buildFeeds();
-  const site = createSite(feeds.fixture);
-  const {server} = site;
-  const {config, anchor, fixture} = feeds;
-  const now = anchor + HOUR;
-  try {
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const origin = `http://127.0.0.1:${server.address().port}`;
-    config.environments.prod = {
-      ...config.environments.prod, station: origin, data: "/feed/", reference_feed: origin + "/references/",
-    };
-    await withBrowser(async (call) => {
-      // Keep one session so selections and feed changes carry across scenarios.
-      const chart = await openTimeline(call, origin, now);
-      const historyLength = await checkLazyLoad(chart, site, now);
-      await checkSourceSelection(chart);
-      await checkHistoryResolution(chart, {anchor, historyRequests: site.historyRequests}, now);
-      await checkPointerSelection(chart, now);
-      await checkFixedDates(chart, now);
-      await checkReferenceRefresh(chart, fixture, now);
-      await checkSeasonalCoverage(chart);
-      await checkArchiveChange(chart, feeds);
-      await checkSampleMode(chart, feeds);
-      await checkSharedLinkOnMobile(chart, historyLength);
-    });
-  } finally {
-    server.close();
-  }
+  const site = await createSite(t, feeds);
+  const now = feeds.anchor + HOUR;
+  await withBrowser(async (call) => {
+    // Keep one session so selections and feed changes carry across scenarios.
+    const chart = await openTimeline(call, site.origin, now);
+    const historyLength = await checkLazyLoad(chart, site, now);
+    await checkSourceSelection(chart);
+    await checkHistoryResolution(chart, site, now);
+    await checkPointerSelection(chart, now);
+    await checkFixedDates(chart, now);
+    await checkReferenceRefresh(chart, feeds.fixture, now);
+    await checkSeasonalCoverage(chart);
+    await checkArchiveChange(chart, feeds);
+    await checkSampleMode(chart, feeds);
+    await checkSharedLinkOnMobile(chart, historyLength);
+  });
 });

@@ -7,9 +7,7 @@ const seasonalRows = (daily, monsoon = false) => summarize(daily, monsoon, "Amer
 const day = (at, temperature_c, rain_mm) => ({ at, temperature_c, rain_mm });
 
 test("seasonal measurements count zeroes and skip missing days per field", () => {
-  const days = [15, 16, 17].map(date => ({at: `2025-06-${date}T06:00:00Z`}));
-  // Field, daily observations, expected summary.
-  const cases = [
+  for (const [field, values, expected] of [
     ["temperature_c", [0, 10, null], 5],
     ["temperature_min_c", [-4, 2, 5], 1],
     ["temperature_max_c", [10, null, 14], 12],
@@ -23,11 +21,9 @@ test("seasonal measurements count zeroes and skip missing days per field", () =>
     ["wind_speed_m_s", [2, 4, 0], 2],
     ["wind_gust_m_s", [10, 5, null], 10],
     ["rain_mm", [0, 2, 3], 5],
-  ];
-  for (const [field, values] of cases)
-    values.forEach((value, i) => { days[i][field] = value; });
-  const [season] = seasonalRows(days);
-  for (const [field, values, expected] of cases) {
+  ]) {
+    const days = values.map((value, i) => ({at: `2025-06-${15 + i}T06:00:00Z`, [field]: value}));
+    const [season] = seasonalRows(days);
     assert.equal(season[field], expected, field);
     assert.equal(season.coverage[field], values.filter(value => value !== null).length, field);
   }
