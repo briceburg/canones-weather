@@ -46,11 +46,6 @@ the local day with known rain values. The daily card can therefore show a measur
 total while historical intervals remain missing. Site display units do not alter
 stored values.
 
-The source and verification fields describe provenance, not permission to upload
-to Wunderground/CWOP. Those integrations need independently verified field mapping,
-valid station metadata, and their own configuration. Sample data must never enter
-production collection or network upload paths.
-
 ## Chart history
 
 Publish the three snapshots under `canones/history/`. Each contains
@@ -84,9 +79,8 @@ Each row includes `at` and the fields below. Use `null` for missing readings.
 | `solar_w_m2` | Mean light-derived solar irradiance, including nighttime |
 | `temperature_min_c`, `temperature_max_c` | Interval extrema, included in hourly and daily rows |
 
-Older feeds can omit pressure and garage fields. For readings before WeeWX
-began calculating pressure reductions, select **Pressure → Station**.
-Garage temperature comes from WeeWX `extraTemp1`.
+Older feeds can omit pressure and garage fields. Garage temperature comes
+from WeeWX `extraTemp1`.
 
 Recent timestamps identify five-minute interval ends, matching the archive and
 current observation. Hourly and daily timestamps identify interval starts.
@@ -98,9 +92,6 @@ Pilot history can include documented GW3000 SD samples for missing intervals.
 These samples retain their source and logged timestamps in the private archive.
 See [outage recovery](disaster-recovery.md) for their coverage
 and aggregation limitations.
-The five-minute chart shows the measured temperature of each archive record.
-Hourly and daily temperature charts show recorded lows and highs. See
-[chart navigation](../site/README.md#charts) for preset and zoom behavior.
 
 ## Retained five-minute observations
 

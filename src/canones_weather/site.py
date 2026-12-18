@@ -8,12 +8,10 @@ from html import escape
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from canones_weather import station as metadata
 from canones_weather.jsonio import load_snapshot
 from canones_weather.reference import HOURLY_METRICS, STATIONS, USCRN_STATIONS
-from canones_weather.station import HISTORY_FILES, METADATA_PATH, load_station, validate_live_feed
 
-_location = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
-STATION_LOCATION = (_location["latitude"], _location["longitude"])
 REFERENCE_GROUPS = {
     "Regional": (
         ("abiquiu", "Abiquiu Dam", "NM", "#66bfdc", (2, 4)),
@@ -36,9 +34,6 @@ REFERENCE_GROUPS = {
 
 def map_url(latitude, longitude, zoom=14):
     return f"https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map={zoom}/{latitude}/{longitude}"
-
-
-STATION_MAP_URL = map_url(*STATION_LOCATION, zoom=15)
 
 
 def source_option(key, name, color, *, place="", url=None, dashes=(), checked=False, metrics=None, hourly=()):
@@ -95,16 +90,16 @@ def reference_groups():
     return "\n".join(groups)
 
 
-def render_html(source, station):
+def render_html(source, station, station_url):
     # JSON string contents need JSON escaping; HTML entities do not work in scripts.
     name_json = json.dumps(station["name"], ensure_ascii=False)[1:-1].replace("<", r"\u003c")
     values = {
         "name": escape(station["name"]),
         "name_json": name_json,
         "timezone": escape(station["timezone"]),
-        "latitude": str(STATION_LOCATION[0]),
-        "longitude": str(STATION_LOCATION[1]),
-        "map_url": escape(STATION_MAP_URL),
+        "latitude": str(station["latitude"]),
+        "longitude": str(station["longitude"]),
+        "map_url": escape(station_url),
     }
 
     return re.sub(r"\{\{ station\.(\w+) \}\}", lambda match: values[match[1]], source)
@@ -121,7 +116,7 @@ def check_pages_history(repo_root):
     feed = config["environments"]["prod"]["data"]
     documents = {}
     try:
-        for path in ("current.json", *HISTORY_FILES.values()):
+        for path in ("current.json", *metadata.HISTORY_FILES.values()):
             request = Request(
                 urljoin(feed, path),
                 headers={
@@ -133,14 +128,15 @@ def check_pages_history(repo_root):
             with urlopen(request, timeout=10) as response:
                 documents[path] = load_snapshot(response.read())
         # Public reads may span multiple uploads of the same live dataset.
-        validate_live_feed(documents, check_watermarks=False)
+        metadata.validate_live_feed(documents, check_watermarks=False)
     except (OSError, ValueError, TypeError, KeyError) as error:
         url = getattr(error, "url", feed)
         raise SystemExit(f"Publish the station snapshots at {url} then retry the Pages build ({error}).") from error
 
 
 def build_site(repo_root, output_root):
-    station = load_station()
+    station = metadata.load_station()
+    station_url = map_url(station["latitude"], station["longitude"], zoom=15)
     for name in ("hub", "canones"):
         source = repo_root / "site" / name
         target = output_root / name
@@ -152,12 +148,17 @@ def build_site(repo_root, output_root):
         shutil.copyfile(repo_root / "site/shared/_headers", target / "_headers")
         config_path = target / "assets/site-config.json"
         config = json.loads(config_path.read_text())
-        config["station"] = station
+        config["station"] = metadata.station_identity(station)
+        config["history"] = {
+            "interval_seconds": metadata.ARCHIVE_INTERVAL,
+            "detail_days": metadata.HISTORY_RETENTION_DAYS,
+            "hourly_days": metadata.HOURLY_HISTORY_DAYS,
+        }
         page = target / "index.html"
-        html = render_html(page.read_text(encoding="utf-8"), station)
+        html = render_html(page.read_text(encoding="utf-8"), station, station_url)
         if name == "canones":
             local_sources = (
-                source_option("station", station["name"], "#e4b17b", place="NM", url=STATION_MAP_URL, checked=True),
+                source_option("station", station["name"], "#e4b17b", place="NM", url=station_url, checked=True),
                 source_option("garage", "Garage", "#d79f68", dashes=(6, 3)),
             )
             html = html.replace("{{ local_sources }}", "\n".join(local_sources))
@@ -172,13 +173,13 @@ def build_site(repo_root, output_root):
                 }
                 for path, label in (
                     ("current.json", "Current local observations"),
-                    (HISTORY_FILES["recent"], "Five-minute local observations"),
-                    (HISTORY_FILES["hourly"], "Hourly local summaries"),
-                    (HISTORY_FILES["daily"], "Daily local summaries"),
+                    (metadata.HISTORY_FILES["recent"], "Five-minute local observations"),
+                    (metadata.HISTORY_FILES["hourly"], "Hourly local summaries"),
+                    (metadata.HISTORY_FILES["daily"], "Daily local summaries"),
                 )
             ]
             html = html.replace("{{ observation_downloads }}", json.dumps(downloads).replace("<", r"\u003c"))
-            html = html.replace("{{ daily_history_url }}", escape(urljoin(feed, HISTORY_FILES["daily"])))
+            html = html.replace("{{ daily_history_url }}", escape(urljoin(feed, metadata.HISTORY_FILES["daily"])))
             sample_path = target / "data/sample/current.json"
             sample = json.loads(sample_path.read_text())
             if any(sample["station"][key] != station[key] for key in ("id", "timezone")):

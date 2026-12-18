@@ -1,30 +1,16 @@
 # Iceburg Weather sites
 
-The hub and station dashboard are static sites with shared styles and branding.
-The station dashboard renders history plots with Apache ECharts.
+[Run the local preview](../README.md#explore-locally) with Python 3.11+.
+`bin/build-site` combines shared assets with each site’s own files, renders
+station metadata and writes `dist/hub` and `dist/canones` for Cloudflare Pages.
+The shared headers require asset revalidation and prevent transformations
+of HTML while allowing compressed scripts and styles.
 
-```sh
-bin/build-site
-python3 -m http.server 8000 --directory dist
-```
-
-Open `http://localhost:8000/hub/` and `http://localhost:8000/canones/`.
-The build uses Python 3.11+ and its standard library. It combines each site's
-files with `site/shared/assets/` and renders station metadata into HTML and JSON.
-Cloudflare Pages builds and serves `dist/hub` and `dist/canones`.
-
-The shared Pages headers require asset revalidation. HTML entry points additionally
-use `no-transform` to prevent automatic analytics injection; scripts and styles
-remain eligible for compression.
-
-The shared `site-config.json` sets domains, feed URLs, and data mode defaults.
-
-The dashboard supports separate sample and live data modes. The production
-hostname selects the measured feed. Local previews start with samples; select
-Live feed to read the public production JSON. Live mode never substitutes samples
-for unavailable observations; stale readings and unverified pilot sources retain
-their notices. `bin/pi snapshot` connects the local build to a copied pilot feed;
-see the [Pi guide](../deploy/raspberry-pi/README.md).
+`site-config.json` defines domains, feed URLs and default modes. Local previews
+start with samples. Select **Live** for public observations or use
+[`bin/pi snapshot`](../deploy/raspberry-pi/README.md#inspect-the-pilot-in-the-local-dashboard)
+for a local copy. Production defaults to live observations. Missing or stale
+live data never triggers a switch to samples.
 
 ## Charts
 
@@ -38,6 +24,8 @@ In the Temperature view, select **Garage** under **Chart sources** to compare
 WN31 channel 1 with the outdoor station or view the garage on its own. Hourly
 and daily charts show interval lows and highs. Seasonal charts average daily
 lows and highs.
+Select **Pressure → Station** for measured GW3000 pressure before WeeWX began
+calculating sea-level pressure and altimeter settings.
 See [the data contract](../docs/data.md) for stored units and aggregations.
 
 Live presets end at the current time and show gaps for missing readings.

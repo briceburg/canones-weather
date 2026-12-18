@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from canones_weather.jsonio import write_json
 
 ZONE = ZoneInfo("America/Denver")
+DAY = timedelta(days=1)
 HOUR = timedelta(hours=1)
 USCRN_STATIONS = {
     "bodega": ("CA_Bodega_6_WSW", 2008, timezone(timedelta(hours=-8))),
@@ -123,7 +124,7 @@ AEMET_DAILY_URL = "https://opendata.aemet.es/opendata/api/valores/climatologicos
 AEMET_ARCHIVE_START = date(2020, 9, 1)
 AEMET_OVERLAP = timedelta(days=14)
 FIELDS = {"TMIN": "temperature_min_c", "TMAX": "temperature_max_c", "PRCP": "rain_mm"}
-ADDITIONAL_FIELDS = ("wind_speed_m_s", "humidity_pct")
+DAILY_FIELDS = (*FIELDS.values(), "wind_speed_m_s", "humidity_pct")
 
 
 def download(url, *, api_key=None):
@@ -158,13 +159,24 @@ def download_reference(url, *, api_key=None):
             sleep(max(1, delay))
 
 
+def ghcn_month_element(line):
+    return int(line[11:15]), int(line[15:17]), line[17:21]
+
+
+def finite_observation(raw, provider):
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError(f"Invalid {provider} observation")
+    return value
+
+
 def noaa_rows(text, start, end, station_id="USC00290041", *, include_wind=False):
     fields = FIELDS | {"AWND": "wind_speed_m_s"} if include_wind else FIELDS
     rows = {}
     for line in text.splitlines():
         if line[:11] != station_id:
             raise ValueError("Unexpected NOAA station")
-        year, month, element = int(line[11:15]), int(line[15:17]), line[17:21]
+        year, month, element = ghcn_month_element(line)
         if element not in fields or not start.year <= year <= end.year:
             continue
         for i in range(31):
@@ -196,11 +208,11 @@ def acis_rows(station_id, start, end, *, excluded_months=()):
     data = json.loads(download_reference(url))
     if f"{station_id} 6" not in data.get("meta", {}).get("sids", []):
         raise ValueError("ACIS returned a different station")
-    previous = start - timedelta(days=1)
+    previous = start - DAY
     rows = {}
     for record in data["data"]:
         day = date.fromisoformat(record[0])
-        if day != previous + timedelta(days=1) or day > end:
+        if day != previous + DAY or day > end:
             raise ValueError("Invalid ACIS reporting dates")
         previous = day
         for element, (value, flag) in zip(["TMIN", "TMAX", "PRCP"], record[1:], strict=True):
@@ -225,7 +237,7 @@ def acis_rows(station_id, start, end, *, excluded_months=()):
 
 def supplement_abiquiu(text, rows, start, end):
     # Only absent monthly records are eligible; never override GHCN QC or explicit missing days.
-    reported = {(int(line[11:15]), int(line[15:17]), line[17:21]) for line in text.splitlines()}
+    reported = {ghcn_month_element(line) for line in text.splitlines()}
     supplement, url = acis_rows(STATIONS["abiquiu"]["station_id"], start, end, excluded_months=reported)
     for day, values in supplement.items():
         field_sources = {field: "rcc-acis" for field in FIELDS.values() if field in values}
@@ -239,7 +251,7 @@ def supplement_abiquiu(text, rows, start, end):
 
 def uscrn_rows(text, station_id, year, *, complete_year=False):
     rows = {}
-    previous = date(year, 1, 1) - timedelta(days=1)
+    previous = date(year, 1, 1) - DAY
     for line in text.splitlines():
         columns = line.split()
         if len(columns) < 18 or columns[0] != station_id[-5:]:
@@ -255,9 +267,7 @@ def uscrn_rows(text, station_id, year, *, complete_year=False):
             ("rain_mm", 9),
             ("humidity_pct", 17),
         ):
-            value = float(columns[index])
-            if not math.isfinite(value):
-                raise ValueError("Invalid USCRN observation")
+            value = finite_observation(columns[index], "USCRN")
             if value != -9999:
                 values[field] = value
         if values:
@@ -281,9 +291,7 @@ def uscrn_hourly_rows(text, station_id, year):
         previous = at
         values, flags = {}, {}
         for field, index, flag_index in USCRN_HOURLY_FIELDS:
-            value = float(columns[index])
-            if not math.isfinite(value):
-                raise ValueError("Invalid USCRN hourly observation")
+            value = finite_observation(columns[index], "USCRN hourly")
             flag = columns[flag_index] if flag_index is not None else None
             if flag is not None:
                 flags[field] = flag
@@ -316,7 +324,7 @@ def fetch_hourly_reference(key, *, now=None):
         urls.append(url)
 
     fields = tuple(field for field, _, _ in USCRN_HOURLY_FIELDS)
-    latest = max((at for at, row in rows.items() if any(row[field] is not None for field in fields)), default=None)
+    latest = max((at for at, row in rows.items() if has_observation(row, fields)), default=None)
     if latest is None:
         raise ValueError("USCRN hourly files contain no recent observations")
     first = min(rows)
@@ -349,7 +357,7 @@ def fetch_hourly_reference(key, *, now=None):
 
 def aemet_rows(records, station_id, start, end):
     rows = {}
-    previous = start - timedelta(days=1)
+    previous = start - DAY
     for record in records:
         day = date.fromisoformat(record["fecha"])
         if record.get("indicativo") != station_id:
@@ -373,9 +381,7 @@ def aemet_rows(records, station_id, start, end):
             if field == "rain_mm" and raw == "Ip":
                 values.update(rain_mm=0.0, precipitation_trace=True)
                 continue
-            value = float(str(raw).replace(",", "."))
-            if not math.isfinite(value):
-                raise ValueError("Invalid AEMET observation")
+            value = finite_observation(str(raw).replace(",", "."), "AEMET")
             values[field] = value
         if values:
             rows[day] = values
@@ -397,8 +403,8 @@ def aemet_history(previous, station_id):
         day = date.fromisoformat(row["at"][:10])
         if day != expected:
             raise ValueError("Invalid reporting calendar in published Sóller history")
-        expected += timedelta(days=1)
-        values = {field: row[field] for field in (*FIELDS.values(), *ADDITIONAL_FIELDS) if row.get(field) is not None}
+        expected += DAY
+        values = {field: row[field] for field in DAILY_FIELDS if row.get(field) is not None}
         if values:
             if not all(math.isfinite(value) for value in values.values()):
                 raise ValueError("Invalid observation in published Sóller history")
@@ -439,7 +445,7 @@ def aemet_reference(station_id, start, end):
             raise ValueError(f"Empty AEMET date window starting {start}")
         rows.update(window)
         urls.append(url)
-        start = stop + timedelta(days=1)
+        start = stop + DAY
     return rows, urls
 
 
@@ -455,18 +461,21 @@ def validate_ranges(row):
         raise ValueError("Invalid reference observation range")
 
 
+def has_observation(row, fields):
+    return any(row.get(field) is not None for field in fields)
+
+
 def document(source, rows, start, end):
     required = dict.fromkeys(FIELDS.values())
-    fields = (*required, *ADDITIONAL_FIELDS)
     daily, latest = [], None
     day = start
     while day <= end:
         values = rows.get(day, {})
         validate_ranges(values)
-        if any(values.get(field) is not None for field in fields):
+        if has_observation(values, DAILY_FIELDS):
             latest = day
         daily.append({"at": datetime.combine(day, time(), ZONE).isoformat(), **required, **values})
-        day += timedelta(days=1)
+        day += DAY
     if latest is None:
         raise ValueError("Reference download contains no observations")
     return {
@@ -509,7 +518,7 @@ def fetch_reference(key, args):
         USCRN_STATIONS[key][2] if provider == "USCRN" else (ZoneInfo("Europe/Madrid") if provider == "AEMET" else None)
     )
     today = datetime.now(reporting_zone).date()
-    end = date(args.end_year, 12, 31) if args.end_year else today - timedelta(days=1)
+    end = date(args.end_year, 12, 31) if args.end_year else today - DAY
     source = {"id": key, "type": "observed", **station}
     if provider == "RCC-ACIS":
         rows, url = acis_rows(station["station_id"], start, end)
@@ -545,7 +554,7 @@ def fetch_reference(key, args):
             rows, urls = aemet_reference(station["station_id"], start, end)
         else:
             rows, urls = aemet_history(previous, station["station_id"])
-            since = max(min(rows), max(rows) - AEMET_OVERLAP + timedelta(days=1))
+            since = max(min(rows), max(rows) - AEMET_OVERLAP + DAY)
             revised, recent_urls = aemet_reference(station["station_id"], since, end)
             if not revised:
                 raise ValueError("No usable observations in the Sóller refresh window")

@@ -9,33 +9,16 @@
     weather_install_root: /opt/canones-weather
     weather_state_root: /var/lib/canones-weather/pilot
     weather_sd_recovery: true
-    weather_station: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../src/canones_weather/station.json') | from_json }}"
     weather_driver_revision: 6876b2ecbab88f825dde1b0b7c5874cb5fd3c25e
     weather_driver_checksum: sha256:b9a29c15e11d7aeb16038a044fde49ad9586b97bb0837e2e43480e99f02521c3
   pre_tasks:
     - name: Validate collector configuration
       ansible.builtin.assert:
         that:
-          - weather_gateway is match('^http://[^/]+/?$')
-        fail_msg: The collector needs an HTTP gateway origin.
-    - name: Validate station coordinates and elevations
-      ansible.builtin.assert:
-        that:
-          - measurements | reject('number') | list | length == 0
-          - measurements | select('boolean') | list | length == 0
-          - -90 <= weather_station.latitude <= 90
-          - -180 <= weather_station.longitude <= 180
-          - -500 <= weather_station.ground_elevation_m <= 9000
-          - weather_station.barometer_height_m >= 0
-          - weather_station.anemometer_height_m >= 0
-        fail_msg: Check coordinates, ground elevation and instrument heights in station.json.
-      vars:
-        measurements:
-          - "{{ weather_station.latitude }}"
-          - "{{ weather_station.longitude }}"
-          - "{{ weather_station.ground_elevation_m }}"
-          - "{{ weather_station.barometer_height_m }}"
-          - "{{ weather_station.anemometer_height_m }}"
+          - weather_gateway | default('') is match('^http://[^/]+/?$')
+          - weather_station | default(none) is mapping
+          - weather_archive_interval | default(none) is integer and weather_archive_interval > 0
+        fail_msg: Use bin/pi deploy to supply the HTTP gateway origin, station settings and archive interval.
     - name: Check the installed uv executable
       ansible.builtin.command: /usr/local/bin/uv --version
       changed_when: false

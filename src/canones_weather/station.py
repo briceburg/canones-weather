@@ -1,6 +1,7 @@
 """Shared station identity and public feed contract."""
 
 import json
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -8,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 METADATA_PATH = Path(__file__).with_name("station.json")
 ARCHIVE_INTERVAL = 300  # seconds
+HOURLY_HISTORY_DAYS = 30
 HISTORY_RETENTION_DAYS = 90
 HISTORY_RETENTION_SECONDS = HISTORY_RETENTION_DAYS * 86400
 HISTORY_FILES = {cadence: f"history/{cadence}.json" for cadence in ("daily", "hourly", "recent")}
@@ -21,6 +23,21 @@ def load_station():
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", station["id"]):
         raise ValueError("Station ID must be a lowercase identifier, independent of its display name")
     ZoneInfo(station["timezone"])
+    for key, low, high in (
+        ("latitude", -90, 90),
+        ("longitude", -180, 180),
+        ("ground_elevation_m", -500, 9000),
+        ("barometer_height_m", 0, float("inf")),
+        ("anemometer_height_m", 0, float("inf")),
+    ):
+        value = station.get(key)
+        if type(value) not in (int, float) or not low <= value <= high or not math.isfinite(value):
+            raise ValueError(f"Invalid station {key}")
+    return station
+
+
+def station_identity(station):
+    """Only expose the version-1 identity fields in feeds and browser settings."""
     return {key: station[key] for key in ("id", "name", "timezone")}
 
 

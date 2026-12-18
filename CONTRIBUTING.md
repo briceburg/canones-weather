@@ -4,43 +4,22 @@ Issues, suggestions, and pull requests are welcome. Keep changes focused and run
 checks relevant to the area you change. Cloud accounts and station hardware are
 not required for documentation or sample-site contributions.
 
-## Gateway tool
+Before adding a feature, check which code, tests, configuration and documentation
+it replaces. Remove obsolete paths in the same change when safe.
 
-With Python 3.11+ and uv:
+## Validation
 
-```sh
-uv sync --locked
-uv run ruff check
-uv run ruff format --check
-uv run --group station pytest -q
-```
+Run `bin/ci` for the full suite. Use Python 3.11+ with uv, Node.js 22.7+,
+Chrome or Chromium for browser tests, and OpenTofu 1.9+. See
+[testing guidelines](AGENTS.md#testing-and-validation) before adding tests.
 
-The `station` group supplies the pinned WeeWX runtime for the archive/export
-integration check; no gateway is contacted by the tests.
-
-## Website
-
-Run `bin/build-site` and follow the [local preview guide](site/README.md).
-For changed JavaScript, check syntax with Node.js 22.7+:
-
-```sh
-node --input-type=module --check < site/canones/assets/dashboard.js
-```
-
-Use the same command with the path of any other JavaScript file you change.
-Run the focused chart calculation checks with
-`node --test tests/test_*.mjs`.
-Keep sample data clearly labeled and check layouts on mobile and desktop.
-
-## Infrastructure
-
-Only hosting changes need OpenTofu 1.9+ and `bin/check-infra`. It checks formatting
-and validates both roots without accessing their state backends or applying
-resources. Provider downloads need network access. Do not plan or apply the
-project's production configuration as part of an ordinary contribution.
-
-`bin/ci` runs all repository checks and requires the tools for each area above.
-See [AGENTS.md](AGENTS.md) for repository conventions and the testing policy.
+- **Python** — Run `uv run --locked ruff check .`, `uv run --locked ruff format --check .`
+  and `uv run --locked --group station pytest -q`. Tests use isolated archives.
+- **Website** — Run `bin/build-site` before `node --test tests/test_*.mjs`.
+  Check [local previews](site/README.md) on desktop and mobile. Keep samples labeled.
+- **Hosting** — `bin/check-infra` checks formatting and validates both environments
+  without accessing state. Provider downloads need network access. Do not
+  plan or apply infrastructure during an ordinary contribution.
 
 ## Releases
 

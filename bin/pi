@@ -61,7 +61,7 @@ if [[ "$action" != publish ]]; then
 fi
 variables=$(mktemp "$PWD/tmp/pi-vars.XXXXXX.json")
 trap 'rm -f -- "$variables"' EXIT
-python3 - "$variables" "$action" <<'PY'
+PYTHONPATH=src python3 - "$variables" "$action" <<'PY'
 import json, os, sys
 from pathlib import Path
 action = sys.argv[2]
@@ -69,6 +69,9 @@ if action == 'publish':
     values = {'weather_publisher': json.loads(Path('tmp/publisher.json').read_text())}
 else:
     values = {'weather_gateway': os.environ['WEATHER_GATEWAY_URL']}
+    if action == 'deploy':
+        from canones_weather.station import ARCHIVE_INTERVAL, load_station
+        values.update(weather_station=load_station(), weather_archive_interval=ARCHIVE_INTERVAL)
 Path(sys.argv[1]).write_text(json.dumps(values))
 PY
 printf -v ssh_args '%q ' "${ssh_options[@]}"

@@ -17,8 +17,10 @@ from canones_weather.station import (
     ARCHIVE_INTERVAL,
     HISTORY_FILES,
     HISTORY_RETENTION_SECONDS,
+    HOURLY_HISTORY_DAYS,
     archive_generation_start,
     load_station,
+    station_identity,
 )
 
 log = logging.getLogger(__name__)
@@ -168,7 +170,7 @@ def export(manager, record, output_root, *, cache=None):
 
 
 def documents(manager, record, previous=None):
-    station = load_station()
+    station = station_identity(load_station())
     metric = weewx.units.to_std_system(record, weewx.METRICWX)
     timestamp = record["dateTime"]
     first = manager.firstGoodStamp()
@@ -188,7 +190,7 @@ def documents(manager, record, previous=None):
     archive = {**envelope, "station_id": station["id"], "record_started_at": iso(first)}
     spans = {
         "daily": (start, day_start, "day"),
-        "hourly": (max(int((first - 1) // 3600) * 3600, hourly_stop - 30 * 86400), hourly_stop, 3600),
+        "hourly": (max(int((first - 1) // 3600) * 3600, hourly_stop - HOURLY_HISTORY_DAYS * 86400), hourly_stop, 3600),
         "recent": (
             max(int((first - 1) // ARCHIVE_INTERVAL) * ARCHIVE_INTERVAL, timestamp - 86400),
             timestamp,
