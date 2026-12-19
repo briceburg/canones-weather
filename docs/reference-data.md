@@ -27,7 +27,7 @@ Station names link to the observing sites on OpenStreetMap.
 | [Bodega Marine Laboratory, CA][bodega-map] (USW00093245) | NOAA U.S. Climate Reference Network daily and hourly observations, coastal Sonoma County | 19.2 m |
 | [Milwaukee Mitchell Airport, WI][milwaukee-map] (USW00014839) | NOAA daily observations in the Lake Michigan region | 203.3 m |
 | [Port de Sóller, Mallorca][soller-map] (B051A) | AEMET OpenData daily observations from September 2020 in the exported record | 5 m |
-| [Secco Spring, NM][secco-map] | Local station, with provenance and pilot status in its JSON | 2,147 m |
+| [Secco Spring, NM][secco-map] | Local observations with sensor sources in JSON | 2,147 m |
 
 [abiquiu-map]: https://www.openstreetmap.org/?mlat=36.2403&mlon=-106.4278#map=14/36.2403/-106.4278
 [valles-map]: https://www.openstreetmap.org/?mlat=35.8584&mlon=-106.5214#map=14/35.8584/-106.5214
@@ -80,8 +80,7 @@ Multiday precipitation is not divided into invented daily totals.
 Seasonal and monsoon tooltips show each source's coverage by measurement as
 a percentage of calendar days. Striped bars indicate partial precipitation
 totals. Missing days stay missing. Compare totals with reporting windows in mind.
-Time-series charts mark the exported `record_started_at` for pilot or verified
-history only when present.
+Time-series charts mark the start of local observations when `record_started_at` is available.
 
 ## Hourly comparison
 

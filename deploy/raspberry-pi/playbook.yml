@@ -1,7 +1,7 @@
 ---
 - import_playbook: preflight.yml
 
-- name: Deploy the isolated weather pilot
+- name: Deploy the isolated weather collector
   hosts: all
   become: true
   gather_facts: false
@@ -103,7 +103,7 @@
       loop:
         - pyproject.toml
         - uv.lock
-      notify: Restart weather pilot
+      notify: Restart weather collector
     - name: Copy collector modules and station metadata
       ansible.builtin.copy:
         src: "../../src/canones_weather/{{ item }}"
@@ -118,7 +118,7 @@
         - jsonio.py
         - station.py
         - station.json
-      notify: Restart weather pilot
+      notify: Restart weather collector
     - name: Copy diagnostic, publishing, and recovery commands
       ansible.builtin.copy:
         src: "../../src/canones_weather/{{ item }}"
@@ -148,7 +148,7 @@
         chdir: "{{ weather_install_root }}"
       register: weather_sync
       changed_when: "'Installed ' in weather_sync.stderr or 'Uninstalled ' in weather_sync.stderr"
-      notify: Restart weather pilot
+      notify: Restart weather collector
     - name: Install the pinned Ecowitt driver
       ansible.builtin.get_url:
         url: "https://raw.githubusercontent.com/weewx-contrib/weewx-ecowitt_local_http/{{ weather_driver_revision }}/bin/user/ecowitt_http.py"
@@ -157,7 +157,7 @@
         owner: root
         group: root
         mode: '0644'
-      notify: Restart weather pilot
+      notify: Restart weather collector
     - name: Create driver namespace files
       ansible.builtin.copy:
         content: ''
@@ -168,7 +168,7 @@
       loop:
         - __init__.py
         - extensions.py
-    - name: Create private pilot data directories
+    - name: Create private data directories
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
@@ -180,7 +180,7 @@
         - "{{ weather_state_root }}"
         - "{{ weather_state_root }}/archive"
         - "{{ weather_state_root }}/public"
-    - name: Configure the weather pilot
+    - name: Configure the weather collector
       no_log: true
       diff: false
       ansible.builtin.template:
@@ -189,16 +189,16 @@
         owner: root
         group: canones-weather
         mode: '0640'
-      notify: Restart weather pilot
-    - name: Install the weather pilot unit
+      notify: Restart weather collector
+    - name: Install the weather collector unit
       ansible.builtin.template:
         src: canones-weather-pilot.service.j2
         dest: /etc/systemd/system/canones-weather-pilot.service
         owner: root
         group: root
         mode: '0644'
-      notify: Restart weather pilot
-    - name: Enable and start the weather pilot
+      notify: Restart weather collector
+    - name: Enable and start the weather collector
       ansible.builtin.systemd_service:
         name: canones-weather-pilot
         daemon_reload: true
@@ -228,7 +228,7 @@
       changed_when: false
       failed_when: weather_radio_after.stdout != weather_radio_before.stdout
   handlers:
-    - name: Restart weather pilot
+    - name: Restart weather collector
       ansible.builtin.systemd_service:
         name: canones-weather-pilot
         daemon_reload: true

@@ -900,25 +900,6 @@ p {
   height: auto;
 }
 
-.pilot-notice {
-  margin-top: 28px;
-  border: 1px solid #705638;
-  border-left: 3px solid var(--accent);
-  border-radius: 9px;
-  padding: 15px 20px;
-  background: #251f18;
-  color: #e5c39b;
-  font-size: 0.8rem;
-}
-.pilot-notice strong {
-  display: block;
-  margin-bottom: 4px;
-}
-.pilot-notice p {
-  max-width: none;
-  margin: 0;
-}
-
 .control-picker {
   border: 1px solid #35433e;
   border-radius: 8px;

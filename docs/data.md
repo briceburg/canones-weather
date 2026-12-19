@@ -31,8 +31,7 @@ Publish `canones/current.json`, matching the shape of
   makes the change null. Changes under 0.5 hPa in magnitude display as steady.
 - `garage`: WN31 channel 1 provenance and `temperature_c`, when present in the feed.
 - `deployment`: phase (`pilot` or `production`), a stable `dataset_id`, and a
-  visitor-facing notice. Current and history must identify the same dataset.
-  Pilot measurements carry an unverified source and a provisional-placement notice.
+  source notice for unverified observations. Current and history must identify the same dataset.
 
 Units are explicit in field names: Celsius, percent, metres per second, degrees,
 millimetres, watts per square metre, and UV index. `rain_today_mm` is the local-day
@@ -88,7 +87,7 @@ Publish completed history intervals using WeeWX archive aggregates. Represent
 missing intervals with timestamped rows of `null` values so gaps remain visible
 in plots. The dashboard displays times in the station's time zone.
 
-Pilot history can include documented GW3000 SD samples for missing intervals.
+The archive can include GW3000 SD samples for missing intervals.
 These samples retain their source and logged timestamps in the private archive.
 See [outage recovery](disaster-recovery.md) for their coverage
 and aggregation limitations.
@@ -129,7 +128,7 @@ observation retains its original timestamp.
 
 ## Dataset boundaries
 
-Keep pilot and verified datasets separate. The browser uses summary snapshots
+Keep unverified and verified datasets separate. The browser uses summary snapshots
 matching the current observation’s dataset ID. Dated five-minute files match
 the station and deployment phase so detail survives collector replacements.
 

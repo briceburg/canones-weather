@@ -475,19 +475,6 @@ $("copy-chart-link").addEventListener("click", async () => {
 function renderCurrent() {
   const data = currentFeed.data;
   const observation = data?.outdoor ?? {};
-  $("pilot-notice").hidden =
-    state.mode === "sample" ||
-    (data?.deployment?.phase === "production" && observation.verified);
-  if (data?.deployment?.notice)
-    $("pilot-notice-text").textContent = data.deployment.notice;
-
-  const unverified = data?.kind === "live" && !observation.verified;
-  $("temperature-label").textContent = unverified
-    ? "Primary temperature · unverified"
-    : "Outdoor temperature";
-  $("humidity-label").textContent = unverified
-    ? "Primary humidity · unverified"
-    : "Outdoor relative humidity";
   const u = units();
   $("temperature").textContent = rounded(temp(observation.temperature_c));
   $("humidity").textContent = rounded(observation.humidity_pct, 0);
@@ -522,12 +509,7 @@ function renderCurrent() {
     : currentFeed.loading
       ? "Connecting to the selected feed…"
       : "No observation available.";
-  $("provenance").textContent =
-    data?.kind === "sample"
-      ? "Sample values only. Live sensor mapping is unverified."
-      : data
-        ? `${observation.source} · ${observation.verified ? "Sensor mapping verified." : "Sensor mapping unverified."}`
-        : "Sensor provenance is unavailable.";
+  $("provenance").textContent = observation.source ?? "";
   renderStatus();
 }
 function renderStatus() {
@@ -809,7 +791,7 @@ function renderChart() {
   if (comparisons.length && stationHasData && !seasonal && numeric(history?.recordStartedAt)) {
     series[0].markLine = {
       symbol: "none", lineStyle: {color: stationSource.color, type: "dashed"},
-      data: [{xAxis: history.recordStartedAt, name: sample ? "Sample station begins" : history.deployment?.phase === "production" && currentFeed.data?.outdoor.verified ? "Verified WS90 begins" : "Local pilot begins"}],
+      data: [{xAxis: history.recordStartedAt, name: sample ? "Sample station begins" : "Local observations begin"}],
       label: {formatter: "{b}", color: stationSource.color, position: "insideEndTop"},
     };
   }
@@ -1016,8 +998,8 @@ async function loadCurrent() {
         : "The live observation feed is unavailable. Please try again later.", true);
   } else if (state.mode === "live") {
     notice(entry.data.outdoor.verified
-      ? "Station observations · timestamps and sensor provenance are included in the public JSON feed."
-      : "Outdoor sensor mapping is pending verification.");
+      ? "Live station observations."
+      : "Temperature and humidity sources are unverified. Earlier readings may include the garage sensor.");
   }
   renderCurrent();
   renderChart();

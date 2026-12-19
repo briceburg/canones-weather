@@ -1,4 +1,4 @@
-"""Recover missing pilot archive intervals from the GW3000 SD card."""
+"""Recover missing archive intervals from the GW3000 SD card."""
 
 import argparse
 import csv
@@ -136,7 +136,7 @@ def sd_records(name, body, zone, missing, *, off_grid_minutes=None):
 
 
 def missing_intervals(query, first, last, now, *, mask=None):
-    """Find holes within existing pilot history and away from the live boundary."""
+    """Find holes within existing station history and away from the live boundary."""
     if first is None:
         return set()
     start = max(first + 1, last - HISTORY_RETENTION_SECONDS)
@@ -220,11 +220,11 @@ def download(url):
 def run(config, *, dry_run=False):
     """Run independently of the collector; the next normal export publishes recovery."""
     if config["DataBindings"]["wx_binding"]["manager"] != "weewx.manager.DaySummaryManager":
-        raise ValueError("SD recovery requires the pilot daily-summary archive")
+        raise ValueError("SD recovery requires the WeeWX daily-summary archive")
     manager_dict = weewx.manager.get_manager_dict_from_config(config, "wx_binding")
     database = manager_dict["database_dict"]
     if database["driver"] != "weedb.sqlite" or manager_dict["table_name"] != "archive":
-        raise ValueError("SD recovery requires the pilot SQLite archive")
+        raise ValueError("SD recovery requires the WeeWX SQLite archive")
     host = config["EcowittHttp"]["ip_address"]
     address = urlsplit(f"//{host}")
     if not address.hostname or address.username is not None or address.netloc != host:
@@ -248,7 +248,7 @@ def run(config, *, dry_run=False):
         generation_start = archive_generation_start(manager)
         dataset_id = current["deployment"]["dataset_id"]
         if generation_start is None or dataset_id != f"pilot-{generation_start}":
-            raise ValueError("Recovery archive does not match the published pilot dataset")
+            raise ValueError("Recovery archive does not match the published dataset")
         first = manager.first_timestamp
         boundary_path = config["CanonesJSON"].get("recovery_boundary")
         if boundary_path:

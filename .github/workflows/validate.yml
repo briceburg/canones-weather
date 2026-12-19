@@ -38,8 +38,8 @@ jobs:
             -o "$chrome_dir/chrome.zip"
           printf '%s  %s\n' "$CHROME_SHA256" "$chrome_dir/chrome.zip" | sha256sum --check
           unzip -q "$chrome_dir/chrome.zip" -d "$chrome_dir"
-          ln -s "$chrome_dir/chrome-headless-shell-linux64/chrome-headless-shell" "$chrome_dir/chromium"
-          "$chrome_dir/chromium" --version
-          printf '%s\n' "$chrome_dir" >> "$GITHUB_PATH"
+          browser="$chrome_dir/chrome-headless-shell-linux64/chrome-headless-shell"
+          "$browser" --version
+          echo "CHROME_BIN=$browser" >> "$GITHUB_ENV"
       - name: Validate
         run: bin/ci

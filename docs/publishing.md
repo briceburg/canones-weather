@@ -45,7 +45,7 @@ counter. This is a deployment check. Disable both and redeploy before changing
 sensors, then repeat commissioning. Keep WeeWX debug logging off.
 
 WeeWX sends only new, complete software intervals after startup. The mixed
-public archive stays labeled pilot. Neither service replays it or uses it to
+public archive remains unverified. Neither service replays it or uses it to
 fill precipitation gaps. Rain totals resume as contiguous live intervals
 cover the hour, local day or trailing 24 hours. WU uses five-minute records
 and calculated sea-level pressure. CWOP uses ten-minute posting and the

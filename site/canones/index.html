@@ -19,7 +19,7 @@
   "@type": "Dataset",
   "@id": "https://canones.weather.iceburg.net/#observations",
   "name": "{{ station.name_json }} weather observations, Cañones, New Mexico",
-  "description": "Public local weather observations with timestamps, sensor provenance, and pilot notices. Regional weather observations provide separately attributed comparisons.",
+  "description": "Public local weather observations with timestamps and sensor sources. Regional weather observations provide separately attributed comparisons.",
   "url": "https://canones.weather.iceburg.net/",
   "isAccessibleForFree": true,
   "creator": {
@@ -81,13 +81,6 @@
         </nav>
       </header>
       <main id="main">
-        <aside class="pilot-notice" id="pilot-notice" role="note">
-          <strong>Pilot observations</strong>
-          <p id="pilot-notice-text">
-            Sensor placement is provisional. Earlier primary temperature and humidity
-            may come from the former garage WN32.
-          </p>
-        </aside>
         <section class="station-header" aria-labelledby="station-title">
           <div class="station-identity">
             <p class="eyebrow">Cañones · New Mexico</p>
@@ -126,7 +119,7 @@
         <section class="observation-layout" aria-label="Current conditions">
           <div class="current-panel">
             <div>
-              <p class="label" id="temperature-label">Outdoor temperature</p>
+              <p class="label">Temperature</p>
               <div class="temperature">
                 <span id="temperature">—</span
                 ><span class="unit" data-unit="temperature">°F</span>
@@ -159,9 +152,7 @@
               <p class="metric-value">
                 <span id="humidity">—</span><span class="metric-unit"> %</span>
               </p>
-              <p class="metric-detail" id="humidity-label">
-                Outdoor relative humidity
-              </p>
+              <p class="metric-detail">Relative humidity</p>
             </div>
             <div class="metric">
               <p class="label">Wind</p>
@@ -342,13 +333,10 @@
           <div>
             <h3>Weather, shared openly.</h3>
             <p>
-              Explore local observations over time, or compare the separately
-              labeled regional weather observations. Recorded here, shared with you.
+              Compare local readings with regional stations or download the daily observations.
             </p>
             <p><a class="small" href="{{ daily_history_url }}">Public daily history · JSON ↗</a></p>
-            <p id="provenance">
-              Sample values only. Live sensor mapping is unverified.
-            </p>
+            <p id="provenance">Sample observations</p>
             <a class="small" href="https://github.com/briceburg/canones-weather"
               >Explore the open-source project ↗</a
             >

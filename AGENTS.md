@@ -4,7 +4,7 @@
 
 - Follow the [contribution guidelines](CONTRIBUTING.md) and remove disposable experiments.
 - `src/canones_weather/` contains the gateway diagnostic CLI. Keep it dependency-free.
-- `deploy/raspberry-pi/` owns Ansible provisioning and the isolated WeeWX pilot. Preserve the
+- `deploy/raspberry-pi/` owns Ansible provisioning and the WeeWX collector. Preserve the
   existing radio-pad service when working on the shared Pi.
 - `opentofu/modules/weather-hosting/` owns reusable hosting resources. Thin
   `opentofu/environments/{prod,notprod}/` roots own settings, providers, and state.

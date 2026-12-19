@@ -181,10 +181,7 @@ def documents(manager, record, previous=None):
     deployment = {
         "phase": "pilot",
         "dataset_id": f"pilot-{generation_start}",
-        "notice": (
-            "Pilot observations: sensor placement is provisional. Earlier primary temperature and humidity may "
-            "come from the former garage WN32."
-        ),
+        "notice": "Earlier temperature and humidity readings may come from the former garage WN32.",
     }
     envelope = {"deployment": deployment, "schema_version": 1, "kind": "live"}
     archive = {**envelope, "station_id": station["id"], "record_started_at": iso(first)}
@@ -268,6 +265,6 @@ class JSONReport(weewx.engine.StdService):
         try:
             manager = self.engine.db_binder.get_manager("wx_binding")
             export(manager, event.record, self.output_root, cache=self.cache)
-            log.debug("Exported pilot observation at %s", iso(event.record["dateTime"]))
+            log.debug("Exported observation at %s", iso(event.record["dateTime"]))
         except Exception:
             log.exception("JSON export failed; archive collection continues")
