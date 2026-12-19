@@ -606,14 +606,21 @@ function chartReferences(cadence, end, seasonal, hasReferenceValue) {
     last ? [{source, rows: groupedRows(rows, seasonal)}] : []);
   const controlNote = !hasReferenceOptions ? "No references report this measurement."
     : !showReferences ? "Choose a station to compare."
-    : selectedReferences.map(({source: {name}, last, loaded, failed, loading}) => {
+    : selectedReferences.map(({source: {name}, rows, last, loaded, failed, loading}) => {
       if (!loaded) return loading ? `Loading ${name}…` : `${name} could not be loaded. Reselect to retry.`;
       const coverageEnd = last && last.at + referenceInterval;
       const lag = last && hourly && state.mode === "live" && end - coverageEnd > hourlyDelay;
       const coverage = last ? `through ${(hourly ? timeFormat : dateFormat).format(coverageEnd)}`
         : state.mode === "sample" ? "no values for this measurement before the sample ends"
         : "no values for this measurement";
-      return [name, coverage, lag ? "delayed" : "", failed ? "refresh failed" : ""].filter(Boolean).join(" · ");
+      let recent = "";
+      if (state.mode === "live" && !seasonal) {
+        const size = hourly ? 24 : 30;
+        const start = hourly ? end - DAY : end + calendarDayOffset(end, -size, settings.station.timezone);
+        const count = rows.slice(-size).filter(row => row.at + referenceInterval > start && hasReferenceValue(row)).length;
+        recent = `${count} of last ${size} ${hourly ? "hours" : "days"}`;
+      }
+      return [name, coverage, recent, lag ? "delayed" : "", failed ? "refresh failed" : ""].filter(Boolean).join(" · ");
     }).join(" | ");
   return {selectedReferences, comparisons, controlNote, showReferences, hasReferenceOptions};
 }
