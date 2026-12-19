@@ -1,6 +1,6 @@
 # Raspberry Pi collector
 
-The Ansible deployment runs WeeWX 5.5.2 with a pinned Ecowitt HTTP driver, isolated
+The Ansible deployment runs WeeWX 5.6.0 with a pinned Ecowitt HTTP driver, isolated
 from radio-pad. The service polls every 20 seconds, archives every five minutes,
 and exports local dashboard JSON after each archive record.
 

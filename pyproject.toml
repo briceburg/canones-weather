@@ -16,7 +16,7 @@ build-backend = "hatchling.build"
 dev = ["pytest", "ruff"]
 station = [
     "boto3>=1.44.3",
-    "weewx==5.5.2",
+    "weewx==5.6.0",
 ]
 
 [tool.uv]

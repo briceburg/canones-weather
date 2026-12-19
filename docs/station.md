@@ -7,7 +7,7 @@
 | Time zone | `America/Denver` |
 | Outdoor array | Ecowitt WS90 |
 | Gateway | GW3000, second-story room, Ethernet; address configured locally |
-| WS90 mounting | Pole in a semi-open area, 17 ft (5.18 m) above ground |
+| WS90 mounting | Pole in a semi-open area, 17 ft (5.18 m) above ground, aligned approximately to true north |
 | Ground elevation | [USGS estimate](https://epqs.nationalmap.gov/v1/json?x=-106.445310&y=36.149844&units=Meters&wkid=4326) of 2,147.07 m (7,044 ft) |
 | GW3000 barometer | Approximately level with the WS90, about 7,061 ft (2,152 m) above sea level |
 | Collector host | Raspberry Pi shared with radio-pad |
