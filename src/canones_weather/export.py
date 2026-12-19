@@ -18,6 +18,7 @@ from canones_weather.station import (
     HISTORY_FILES,
     HISTORY_RETENTION_SECONDS,
     HOURLY_HISTORY_DAYS,
+    SCHEMA_VERSION,
     archive_generation_start,
     load_station,
     station_identity,
@@ -145,10 +146,8 @@ def export(manager, record, output_root, *, cache=None):
         write_json(
             detail_root / f"{date}.json",
             {
-                "schema_version": 1,
-                "kind": "live",
+                **{k: current[k] for k in ("schema_version", "kind", "generation_started_at", "verified")},
                 "station_id": current["station"]["id"],
-                "deployment": current["deployment"],
                 "date": date,
                 "rows": rows,
             },
@@ -178,13 +177,14 @@ def documents(manager, record, previous=None):
     start = archiveDaySpan(first).start
     hourly_stop = int(timestamp // 3600) * 3600
     day_start = startOfDay(timestamp)
-    deployment = {
-        "phase": "pilot",
-        "dataset_id": f"pilot-{generation_start}",
-        "notice": "Earlier temperature and humidity readings may come from the former garage WN32.",
+    envelope = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "live",
+        "generation_started_at": iso(generation_start),
+        "verified": False,
+        "record_started_at": iso(first),
     }
-    envelope = {"deployment": deployment, "schema_version": 1, "kind": "live"}
-    archive = {**envelope, "station_id": station["id"], "record_started_at": iso(first)}
+    archive = {**envelope, "station_id": station["id"]}
     spans = {
         "daily": (start, day_start, "day"),
         "hourly": (max(int((first - 1) // 3600) * 3600, hourly_stop - HOURLY_HISTORY_DAYS * 86400), hourly_stop, 3600),
@@ -225,7 +225,6 @@ def documents(manager, record, previous=None):
         **envelope,
         "station": station,
         "observed_at": iso(timestamp),
-        "generation_started_at": iso(generation_start),
         "pressure": {
             "source": "GW3000 absolute pressure",
             **{field: number(metric.get(obs)) for field, obs, _, _ in PRESSURE_FIELDS},
@@ -239,7 +238,6 @@ def documents(manager, record, previous=None):
         },
         "outdoor": {
             "source": "GW3000 primary outdoor (unverified)",
-            "verified": False,
             "temperature_c": number(metric.get("outTemp")),
             "humidity_pct": number(metric.get("outHumidity")),
             "wind_speed_m_s": number(metric.get("windSpeed")),

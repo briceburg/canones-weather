@@ -30,6 +30,7 @@ from configobj import ConfigObj
 from canones_weather.station import (
     ARCHIVE_INTERVAL,
     HISTORY_RETENTION_SECONDS,
+    SCHEMA_VERSION,
     archive_generation_start,
     instant,
     load_station,
@@ -239,15 +240,15 @@ def run(config, *, dry_run=False):
     if (
         current.get("kind") != "live"
         or current.get("station", {}).get("id") != station["id"]
-        or current.get("deployment", {}).get("phase") != "pilot"
-        or current.get("outdoor", {}).get("verified") is not False
+        or current.get("schema_version") != SCHEMA_VERSION
+        or current.get("verified") is not False
     ):
-        raise ValueError("Automatic SD recovery is limited to the unverified pilot dataset")
+        raise ValueError("Automatic SD recovery is limited to the unverified dataset")
     with (cache / "lock").open("w") as lock, RecoveryManager.open(database) as manager:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         generation_start = archive_generation_start(manager)
-        dataset_id = current["deployment"]["dataset_id"]
-        if generation_start is None or dataset_id != f"pilot-{generation_start}":
+        generation = current["generation_started_at"]
+        if generation_start is None or instant(generation).timestamp() != generation_start:
             raise ValueError("Recovery archive does not match the published dataset")
         first = manager.first_timestamp
         boundary_path = config["CanonesJSON"].get("recovery_boundary")
@@ -256,7 +257,7 @@ def run(config, *, dry_run=False):
                 boundary = json.loads(Path(boundary_path).read_text())
             except FileNotFoundError:
                 boundary = {}
-            if boundary.get("dataset_id") == dataset_id:
+            if boundary and boundary["generation_started_at"] == generation:
                 first = min(first, int(instant(boundary["previous_at"]).timestamp()))
         missing = missing_intervals(manager.genSql, first, manager.last_timestamp, time.time())
 

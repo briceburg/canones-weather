@@ -20,7 +20,6 @@ async function buildFeeds() {
   const anchor = Date.parse(sample.recent.through);
   const current = JSON.parse(await read("data/sample/current.json"));
   const config = JSON.parse(await read("assets/site-config.json"));
-  const deployment = {phase: "pilot", dataset_id: "browser-test", notice: "Pilot test observations"};
   const dailyRows = sample.daily.rows;
   const reference = {
     schema_version: 1, kind: "reference",
@@ -33,7 +32,7 @@ async function buildFeeds() {
   reference.daily.push({...reference.daily.at(-1), at: reference.end_date});
   const fixture = {
     "/assets/site-config.json": config,
-    "/feed/current.json": {...current, kind: "live", deployment},
+    "/feed/current.json": {...current, kind: "live"},
     "/references/bodega.json": reference,
     "/references/valles-caldera.json": {
       ...reference, source: {...reference.source, id: "valles-caldera"},
@@ -43,13 +42,13 @@ async function buildFeeds() {
     },
   };
   for (const cadence of cadences)
-    fixture[`/feed/history/${cadence}.json`] = {...sample[cadence], kind: "live", deployment};
+    fixture[`/feed/history/${cadence}.json`] = {...sample[cadence], kind: "live"};
   for (const row of sample.recent.rows) {
     const at = new Date(Date.parse(row.at) - DAY).toISOString();
     const date = at.slice(0, 10);
     const file = fixture[`/feed/history/detail/${date}.json`] ??= {
-      schema_version: 1, kind: "live", station_id: current.station.id, date,
-      deployment: {...deployment, dataset_id: "previous-collector"}, rows: [],
+      schema_version: 2, kind: "live", station_id: current.station.id, date,
+      generation_started_at: "2023-12-01T00:00:00Z", verified: false, rows: [],
     };
     file.rows.push({...row, at});
   }
@@ -63,7 +62,7 @@ async function buildFeeds() {
       })),
     };
   }
-  return {anchor, deployment, fixture, config};
+  return {anchor, fixture, config};
 }
 
 async function createSite(t, {fixture, config, anchor}) {
@@ -342,14 +341,14 @@ async function checkSeasonalCoverage({ click, view, evaluate }) {
   assert.deepEqual(readings, readings.toSorted((a, b) => b - a));
 }
 
-async function checkArchiveChange({ click, refresh, view, waitForSeries }, {deployment, fixture}) {
+async function checkArchiveChange({ click, refresh, view, waitForSeries }, {fixture}) {
   await click('[data-period="month"]');
-  const nextDeployment = {...deployment, dataset_id: "browser-test-next-archive"};
-  fixture["/feed/current.json"].deployment = nextDeployment;
+  const nextGeneration = "2026-08-14T00:00:00Z";
+  fixture["/feed/current.json"].generation_started_at = nextGeneration;
   await refresh(5 * MINUTE);
   await waitFor(view, (v) => v?.series.some((name) => name.startsWith("Bodega Marine")) &&
     !v.series.some((name) => name.startsWith("Secco Spring")));
-  fixture["/feed/history/daily.json"].deployment = nextDeployment;
+  fixture["/feed/history/daily.json"].generation_started_at = nextGeneration;
   await refresh(5 * MINUTE);
   await waitForSeries("Secco Spring");
 }

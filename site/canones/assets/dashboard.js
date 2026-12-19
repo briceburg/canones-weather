@@ -56,9 +56,6 @@ const minute = HOUR / 60;
 const archiveStep = settings.history.interval_seconds * 1000;
 const detailRetention = settings.history.detail_days * DAY;
 const hourlyStart = (through) => Math.floor(through / HOUR) * HOUR - settings.history.hourly_days * DAY;
-const detailFields = ["temperature_c", "humidity_pct", "wind_speed_m_s", "wind_gust_m_s", "rain_mm", "solar_w_m2"];
-const summaryFields = [...detailFields, "temperature_min_c", "temperature_max_c"];
-const garageFields = ["garage_temperature_c", "garage_temperature_min_c", "garage_temperature_max_c"];
 const seasonCache = new WeakMap();
 const clippedRows = new WeakMap();
 const state = {
@@ -212,7 +209,10 @@ const pressureTypes = {
   station: {label: "Station pressure", field: "station_pressure_hpa"},
   altimeter: {label: "Altimeter setting", field: "altimeter_hpa"},
 };
-const optionalFields = [...garageFields, ...Object.values(pressureTypes).map(({field}) => field)];
+const detailFields = ["temperature_c", "garage_temperature_c", "humidity_pct", "wind_speed_m_s",
+  "wind_gust_m_s", "rain_mm", "solar_w_m2", ...Object.values(pressureTypes).map(({field}) => field)];
+const summaryFields = [...detailFields, "temperature_min_c", "temperature_max_c",
+  "garage_temperature_min_c", "garage_temperature_max_c"];
 const units = () => ({
   pressure: state.units === "us" ? "inHg" : "hPa",
   temperature: state.units === "us" ? "°F" : "°C",
@@ -235,7 +235,8 @@ const partialBarStyle = {
 };
 
 function validEnvelope(data) {
-  if (data.schema_version !== 1 || data.kind !== state.mode)
+  if (data.schema_version !== 2 || data.kind !== state.mode ||
+      typeof data.verified !== "boolean" || !numeric(parseTimestamp(data.generation_started_at)))
     throw new Error("The feed does not match the selected data source.");
 }
 function parseRows(rows, through, validate) {
@@ -255,8 +256,7 @@ function validCurrent(data) {
     data.station?.id !== settings.station.id ||
     !numeric(observedAt) ||
     !data.outdoor ||
-    (state.mode === "live" && !data.deployment?.dataset_id) ||
-    typeof data.outdoor.verified !== "boolean" ||
+    !numeric(parseTimestamp(data.record_started_at)) ||
     typeof data.outdoor.source !== "string"
   )
     throw new Error("The observation feed is incomplete.");
@@ -284,8 +284,7 @@ function validHistory(data, cadence) {
     data.cadence !== cadence ||
     !numeric(throughTime) ||
     !numeric(recordStartedAt) ||
-    !Array.isArray(data.rows) ||
-    (state.mode === "live" && !data.deployment?.dataset_id)
+    !Array.isArray(data.rows)
   )
     throw new Error("The history feed is incomplete.");
   const rows = parseRows(data.rows, throughTime, (row, at) => {
@@ -299,18 +298,15 @@ function validHistory(data, cadence) {
 function validateHistoryFields(row, summary) {
   for (const field of summary ? summaryFields : detailFields)
     if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
-  for (const field of optionalFields)
-    if (row[field] != null && !numeric(row[field])) throw new Error("History contains an invalid value.");
 }
-function archivePhase() {
-  return (currentFeed.data ?? state.history.recent?.data)?.deployment?.phase;
+function archiveVerified() {
+  return (currentFeed.data ?? state.history.recent?.data)?.verified;
 }
 function validDetail(data, date) {
   if (data.expired === true) return {rows: []};
   validEnvelope(data);
-  const phase = archivePhase();
   if (data.station_id !== settings.station.id || data.date !== date || !Array.isArray(data.rows) ||
-      !phase || !data.deployment?.dataset_id || data.deployment.phase !== phase)
+      data.verified !== archiveVerified())
     throw new Error("Archive detail does not match the station or date.");
   const start = Date.parse(date);
   return {...data, rows: parseRows(data.rows, start + DAY - 1, (row, at) => {
@@ -341,8 +337,8 @@ function validReference(data, key, cadence) {
   return {...data, [cadence]: rows};
 }
 function matchesCurrentDataset(history) {
-  const currentDataset = currentFeed.data?.deployment?.dataset_id;
-  return !currentDataset || history.deployment?.dataset_id === currentDataset;
+  const current = currentFeed.data;
+  return !current || (history.generation_started_at === current.generation_started_at && history.verified === current.verified);
 }
 async function refreshFeed(entry, url, validate, {maxAge = -Infinity, retryFailed = false} = {}) {
   const now = Date.now();
@@ -985,11 +981,11 @@ async function loadCurrent() {
   const source = stationFeed();
   if (!source || entry.loading) return;
   const previous = entry.data;
-  const previousPhase = archivePhase();
+  const previousVerified = archiveVerified();
   await refreshFeed(entry, new URL("current.json", source), validCurrent);
   if (entry !== currentFeed) return;
   if (previous && !matchesCurrentDataset(previous)) state.history = {};
-  if (previousPhase !== archivePhase()) state.detail.clear();
+  if (previousVerified !== archiveVerified()) state.detail.clear();
   for (const [cadence, cached] of Object.entries(state.history))
     if (cached.data && !matchesCurrentDataset(cached.data)) delete state.history[cadence];
   if (entry.failed) {
@@ -997,7 +993,7 @@ async function loadCurrent() {
       : entry.data ? "The latest refresh failed. Showing the last observation with its original timestamp."
         : "The live observation feed is unavailable. Please try again later.", true);
   } else if (state.mode === "live") {
-    notice(entry.data.outdoor.verified
+    notice(entry.data.verified
       ? "Live station observations."
       : "Temperature and humidity sources are unverified. Earlier readings may include the garage sensor.");
   }

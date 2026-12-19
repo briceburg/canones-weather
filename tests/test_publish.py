@@ -11,15 +11,14 @@ from canones_weather.publish import EXPIRED_DETAIL, expire_detail, main, merge_d
 @pytest.fixture
 def snapshots(tmp_path):
     observed_at = "2026-11-25T20:25:00Z"
-    deployment = {"phase": "pilot", "dataset_id": "pilot-check", "notice": "Pilot data"}
-    live = {"schema_version": 1, "kind": "live"}
+    start = "2026-11-24T20:00:00Z"
+    live = {"schema_version": 2, "kind": "live", "generation_started_at": start, "verified": False}
     documents = {
         "current.json": {
             **live,
-            "deployment": deployment.copy(),
             "station": {"id": "canones"},
             "observed_at": observed_at,
-            "outdoor": {"verified": False},
+            "record_started_at": start,
         },
     }
     for cadence, through in [
@@ -30,8 +29,7 @@ def snapshots(tmp_path):
         documents[f"history/{cadence}.json"] = {
             **live,
             "station_id": "canones",
-            "deployment": deployment.copy(),
-            "record_started_at": "2026-11-24T20:00:00Z",
+            "record_started_at": start,
             "cadence": cadence,
             "through": through,
             "rows": [],
@@ -47,7 +45,7 @@ def snapshots(tmp_path):
 
 @pytest.mark.parametrize(
     "invalid",
-    ["sample", "reference", "dataset", "observation", "future_history", "cadence", "unverified_production"],
+    ["sample", "reference", "dataset", "observation", "future_history", "cadence", "mixed_provenance"],
 )
 def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, invalid):
     config, documents, state_dir = snapshots
@@ -57,7 +55,7 @@ def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypat
     if invalid in ("sample", "reference"):
         recent["kind"] = invalid
     elif invalid == "dataset":
-        daily["deployment"]["dataset_id"] = "different-archive"
+        daily["generation_started_at"] = current["observed_at"]
     elif invalid == "observation":
         recent["through"] = "2026-11-25T20:20:00Z"
     elif invalid == "future_history":
@@ -65,9 +63,7 @@ def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypat
     elif invalid == "cadence":
         daily["cadence"] = "hourly"
     else:
-        for document in documents.values():
-            document["deployment"]["phase"] = "production"
-        assert current["outdoor"]["verified"] is False
+        current["verified"] = True
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
 
@@ -89,7 +85,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     interrupted = True
 
     def put_object(**request):
-        if interrupted and request["Key"] == "canones/history/hourly.json":
+        if interrupted and request["Key"] == "canones/v2/history/hourly.json":
             raise ConnectionError("Connection interrupted during hourly upload")
         save(**request)
 
@@ -100,7 +96,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
 
     with pytest.raises(ConnectionError):
         publish(config, state_dir=state_dir)
-    assert keys() == ["canones/history/daily.json"]
+    assert keys() == ["canones/v2/history/daily.json"]
 
     interrupted = False
     config_file = state_dir.parent / "config.json"
@@ -109,10 +105,10 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     monkeypatch.setattr("sys.argv", ["publish", str(config_file)])
     main()
     assert keys() == [
-        "canones/history/daily.json",
-        "canones/history/hourly.json",
-        "canones/history/recent.json",
-        "canones/current.json",
+        "canones/v2/history/daily.json",
+        "canones/v2/history/hourly.json",
+        "canones/v2/history/recent.json",
+        "canones/v2/current.json",
     ]
     for request in uploaded[:-1]:
         assert request["ContentEncoding"] == "gzip"
@@ -126,7 +122,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
     write_json(config["source_root"] / "history/daily.json", daily)
     publish(config, state_dir=state_dir)
-    assert keys() == ["canones/history/daily.json"]
+    assert keys() == ["canones/v2/history/daily.json"]
 
 
 def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snapshots, object_store, tmp_path):
@@ -137,18 +133,16 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
-    daily_key = "canones/history/daily.json"
+    daily_key = "canones/v2/history/daily.json"
     objects[daily_key] = gzip.decompress(objects[daily_key])
     old_config = config
     config = {**config, "source_root": tmp_path / "replacement-public"}
 
     current = documents["current.json"]
     start = "2026-11-26T15:00:00Z"
-    current["observed_at"] = current["generation_started_at"] = start
+    current["observed_at"] = start
     for data in documents.values():
-        data["deployment"]["dataset_id"] = "replacement"
-        if "cadence" in data:
-            data["record_started_at"] = start
+        data["generation_started_at"] = data["record_started_at"] = start
     daily["through"] = "2026-11-26T07:00:00Z"
     daily["rows"] = []
     for key in ("hourly", "recent"):
@@ -159,15 +153,16 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
         config["source_root"] / "history/detail/2026-11-26.json",
         {
             "kind": "live",
-            "schema_version": 1,
+            "schema_version": 2,
             "station_id": "canones",
             "date": "2026-11-26",
-            "deployment": current["deployment"],
+            "generation_started_at": start,
+            "verified": False,
             "rows": [{"at": start, "rain_mm": 0}],
         },
     )
-    objects["canones/history/detail/2026-08-01.json"] = b"{}"
-    objects["canones/history/detail/keep.json"] = b"{}"
+    objects["canones/v2/history/detail/2026-08-01.json"] = b"{}"
+    objects["canones/v2/history/detail/keep.json"] = b"{}"
     replacement_state = tmp_path / "replacement"
     publish(config, state_dir=replacement_state)
 
@@ -178,12 +173,12 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
         {"at": "2026-11-25T07:00:00Z", "rain_mm": None},
     ]
     assert json.loads((replacement_state / "recovery-boundary.json").read_text()) == {
-        "dataset_id": "replacement",
+        "generation_started_at": start,
         "previous_at": "2026-11-25T20:25:00Z",
     }
-    assert "canones/history/detail/2026-11-26.json" in objects
-    assert "canones/history/detail/2026-08-01.json" in objects
-    assert "canones/history/detail/keep.json" in objects
+    assert "canones/v2/history/detail/2026-11-26.json" in objects
+    assert "canones/v2/history/detail/2026-08-01.json" in objects
+    assert "canones/v2/history/detail/keep.json" in objects
     uploads.clear()
     with pytest.raises(ValueError, match="newer than the local feed"):
         publish(old_config, state_dir=state_dir)

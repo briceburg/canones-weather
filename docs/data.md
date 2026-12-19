@@ -1,9 +1,5 @@
 # Public observation data
 
-The version 1 public feed contains one current snapshot and three chart history
-snapshots. The existing bucket also holds dated public observations and daily
-summaries for continuity after a collector replacement.
-
 ## Station identity
 
 [`station.json`](../src/canones_weather/station.json) defines station identity,
@@ -12,26 +8,28 @@ history uses `station_id`. Both identify the station as `canones`.
 
 To rename the station, change only `name`, rebuild the sites and redeploy
 the collector. Older observations can retain their original display name.
-Keep the ID, time zone, dataset ID, archive, URLs and storage prefix unchanged.
+Keep the ID, time zone, archive, URLs and storage prefix unchanged.
 
 ## Current observations
 
-Publish `canones/current.json`, matching the shape of
+Publish `canones/v2/current.json`, matching the shape of
 [the sample observation](../site/canones/data/sample/current.json):
 
-- `schema_version`: `1`.
+- `schema_version`: `2`.
 - `kind`: `live` for observations, `sample` for illustrative fixtures.
 - `station`: ID, display name, and IANA time zone. This dashboard uses `canones`
   and `America/Denver`.
 - `observed_at`: the observation's original RFC 3339 timestamp, with an offset.
   Do not substitute the upload time; reconnecting must not make old data fresh.
-- `outdoor`: sensor source, whether mapping has been verified, and readings.
+- `outdoor`: sensor source and readings.
 - `pressure`: the three pressure fields below and `station_change_3h_hpa`,
   the measured change over three elapsed hours. Either endpoint missing
   makes the change null. Changes under 0.5 hPa in magnitude display as steady.
 - `garage`: WN31 channel 1 provenance and `temperature_c`, when present in the feed.
-- `deployment`: phase (`pilot` or `production`), a stable `dataset_id`, and a
-  source notice for unverified observations. Current and history must identify the same dataset.
+- `verified`: whether the outdoor sensor mapping has been verified.
+- `generation_started_at`: first native observation in this collector archive.
+- `record_started_at`: earliest retained observation, including recovered data
+  and prior collectors. Backfill can move this timestamp earlier.
 
 Units are explicit in field names: Celsius, percent, metres per second, degrees,
 millimetres, watts per square metre, and UV index. `rain_today_mm` is the local-day
@@ -47,10 +45,10 @@ stored values.
 
 ## Chart history
 
-Publish the three snapshots under `canones/history/`. Each contains
+Publish the three snapshots under `canones/v2/history/`. Each contains
 `schema_version`, `kind`, `station_id`, `cadence`, `through`, `record_started_at`
-(the first archived observation), and a `rows` array sorted by timestamp. Live
-snapshots also carry the same `deployment` metadata as `current.json`.
+and a `rows` array sorted by timestamp. The generation, verification status
+and record start must match `current.json`.
 
 | File | Window | `through` |
 | --- | --- | --- |
@@ -78,8 +76,7 @@ Each row includes `at` and the fields below. Use `null` for missing readings.
 | `solar_w_m2` | Mean light-derived solar irradiance, including nighttime |
 | `temperature_min_c`, `temperature_max_c` | Interval extrema, included in hourly and daily rows |
 
-Older feeds can omit pressure and garage fields. Garage temperature comes
-from WeeWX `extraTemp1`.
+Garage temperature comes from WeeWX `extraTemp1`. Use null for missing fields.
 
 Recent timestamps identify five-minute interval ends, matching the archive and
 current observation. Hourly and daily timestamps identify interval starts.
@@ -94,7 +91,7 @@ and aggregation limitations.
 
 ## Retained five-minute observations
 
-Files under `canones/history/detail/YYYY-MM-DD.json` group actual archived
+Files under `canones/v2/history/detail/YYYY-MM-DD.json` group actual archived
 intervals by UTC end date. They use the same measurement fields as the
 five-minute chart and keep their original interval-end timestamps. An absent
 row represents a missing interval. A recovered row includes `source: "sd"`
@@ -126,11 +123,8 @@ sample data. An observation older than 15 minutes is labeled
 last-known data. Future timestamps are flagged. If a refresh fails, the previous
 observation retains its original timestamp.
 
-## Dataset boundaries
-
-Keep unverified and verified datasets separate. The browser uses summary snapshots
-matching the current observation’s dataset ID. Dated five-minute files match
-the station and deployment phase so detail survives collector replacements.
+Dated detail can span collector generations within the same station and
+verification status. Keep verified and unverified archives separate.
 
 ## Seasonal comparisons
 

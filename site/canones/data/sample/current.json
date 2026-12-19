@@ -1,6 +1,9 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "sample",
+  "verified": false,
+  "generation_started_at": "2024-01-01T07:05:00Z",
+  "record_started_at": "2024-01-01T07:05:00Z",
   "station": {
     "id": "canones",
     "name": "Secco Spring",
@@ -20,7 +23,6 @@
   },
   "outdoor": {
     "source": "Synthetic sample observations",
-    "verified": false,
     "temperature_c": 27.1101,
     "humidity_pct": 22.8899,
     "wind_speed_m_s": 0.846,

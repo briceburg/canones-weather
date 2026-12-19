@@ -8,6 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 METADATA_PATH = Path(__file__).with_name("station.json")
+SCHEMA_VERSION = 2
 ARCHIVE_INTERVAL = 300  # seconds
 HOURLY_HISTORY_DAYS = 30
 HISTORY_RETENTION_DAYS = 90
@@ -37,7 +38,7 @@ def load_station():
 
 
 def station_identity(station):
-    """Only expose the version-1 identity fields in feeds and browser settings."""
+    """Only expose the public identity fields in feeds and browser settings."""
     return {key: station[key] for key in ("id", "name", "timezone")}
 
 
@@ -51,28 +52,27 @@ def instant(value):
 
 def validate_live_feed(documents, *, check_watermarks=True):
     for path, data in documents.items():
-        if not isinstance(data, dict) or data.get("kind") != "live" or data.get("schema_version") != 1:
-            raise ValueError(f"{path} must contain version-1 live station data")
+        if not isinstance(data, dict) or data.get("kind") != "live" or data.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError(f"{path} must contain current-schema live station data")
     current = documents["current.json"]
     station_id = load_station()["id"]
-    deployment = current.get("deployment") or {}
-    if (current.get("station") or {}).get("id") != station_id or not deployment.get("dataset_id"):
-        raise ValueError("Current observations need the configured station and a dataset ID")
-    phase = deployment.get("phase")
-    if phase not in ("pilot", "production"):
-        raise ValueError("Unknown deployment phase")
-    if (current.get("outdoor") or {}).get("verified") is not (phase == "production") or (
-        phase == "pilot" and not deployment.get("notice")
-    ):
-        raise ValueError("Observation provenance does not match the deployment phase")
-
-    observed_at = instant(current.get("observed_at"))
-    archive_start = instant(documents[HISTORY_FILES["recent"]].get("record_started_at"))
-    if archive_start > observed_at:
-        raise ValueError("Current observation predates the archive")
+    if current["station"]["id"] != station_id:
+        raise ValueError("Unexpected station")
+    verified = current["verified"]
+    if type(verified) is not bool:
+        raise ValueError("Invalid observation provenance")
+    generation = current["generation_started_at"]
+    observed_at = instant(current["observed_at"])
+    archive_start = instant(current["record_started_at"])
+    if not archive_start <= instant(generation) <= observed_at:
+        raise ValueError("Collector start must fall within the observation record")
     for cadence, path in HISTORY_FILES.items():
         tier = documents[path]
-        if tier.get("station_id") != station_id or tier.get("deployment") != deployment:
+        if (
+            tier.get("station_id") != station_id
+            or tier.get("verified") is not verified
+            or tier.get("generation_started_at") != generation
+        ):
             raise ValueError(f"{path} does not match the current station or dataset")
         if tier.get("cadence") != cadence or not isinstance(tier.get("rows"), list):
             raise ValueError(f"{path} does not match its cadence")
@@ -81,7 +81,6 @@ def validate_live_feed(documents, *, check_watermarks=True):
             raise ValueError(f"{path} does not match the archive start")
         if check_watermarks and (through > observed_at or (cadence == "recent" and through != observed_at)):
             raise ValueError(f"{path} does not match the current observation interval")
-    return deployment
 
 
 def archive_generation_start(manager):
