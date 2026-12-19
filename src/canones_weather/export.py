@@ -15,10 +15,13 @@ from weeutil.weeutil import TimeSpan, archiveDaySpan, intervalgen, startOfDay
 from canones_weather.jsonio import write_json
 from canones_weather.station import (
     ARCHIVE_INTERVAL,
+    HISTORY_FIELDS,
     HISTORY_FILES,
     HISTORY_RETENTION_SECONDS,
     HOURLY_HISTORY_DAYS,
+    PRESSURE_FIELDS,
     SCHEMA_VERSION,
+    SUMMARY_FIELDS,
     archive_generation_start,
     load_station,
     station_identity,
@@ -42,29 +45,6 @@ def iso(timestamp):
 
 def number(value):
     return round(float(value), 4) if value is not None and math.isfinite(float(value)) else None
-
-
-PRESSURE_FIELDS = (
-    ("station_pressure_hpa", "pressure", "avg", "mbar"),
-    ("sea_level_pressure_hpa", "barometer", "avg", "mbar"),
-    ("altimeter_hpa", "altimeter", "avg", "mbar"),
-)
-HISTORY_FIELDS = (
-    *PRESSURE_FIELDS,
-    ("temperature_c", "outTemp", "avg", "degree_C"),
-    ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
-    ("humidity_pct", "outHumidity", "avg", "percent"),
-    ("wind_speed_m_s", "windSpeed", "avg", "meter_per_second"),
-    ("wind_gust_m_s", "windGust", "max", "meter_per_second"),
-    ("rain_mm", "rain", "sum", "mm"),
-    ("solar_w_m2", "radiation", "avg", "watt_per_meter_squared"),
-)
-SUMMARY_FIELDS = HISTORY_FIELDS + (
-    ("temperature_min_c", "outTemp", "min", "degree_C"),
-    ("temperature_max_c", "outTemp", "max", "degree_C"),
-    ("garage_temperature_min_c", "extraTemp1", "min", "degree_C"),
-    ("garage_temperature_max_c", "extraTemp1", "max", "degree_C"),
-)
 
 
 def archive_rows(manager, start, stop):

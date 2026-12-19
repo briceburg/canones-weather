@@ -6,6 +6,11 @@ from botocore.exceptions import ClientError
 
 from canones_weather.jsonio import write_json
 from canones_weather.publish import EXPIRED_DETAIL, expire_detail, main, merge_detail, publish
+from canones_weather.station import SUMMARY_FIELDS
+
+
+def rain_row(at, rain):
+    return {**dict.fromkeys(field for field, *_ in SUMMARY_FIELDS), "at": at, "rain_mm": rain}
 
 
 @pytest.fixture
@@ -45,7 +50,16 @@ def snapshots(tmp_path):
 
 @pytest.mark.parametrize(
     "invalid",
-    ["sample", "reference", "dataset", "observation", "future_history", "cadence", "mixed_provenance"],
+    [
+        "sample",
+        "reference",
+        "dataset",
+        "observation",
+        "future_history",
+        "cadence",
+        "mixed_provenance",
+        "missing_pressure",
+    ],
 )
 def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, invalid):
     config, documents, state_dir = snapshots
@@ -54,6 +68,9 @@ def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypat
     daily = documents["history/daily.json"]
     if invalid in ("sample", "reference"):
         recent["kind"] = invalid
+    elif invalid == "missing_pressure":
+        daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 0)]
+        del daily["rows"][0]["station_pressure_hpa"]
     elif invalid == "dataset":
         daily["generation_started_at"] = current["observed_at"]
     elif invalid == "observation":
@@ -119,22 +136,25 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     assert keys() == []
 
     daily = documents["history/daily.json"]
-    daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
+    daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 2.5)]
     write_json(config["source_root"] / "history/daily.json", daily)
     publish(config, state_dir=state_dir)
     assert keys() == ["canones/v2/history/daily.json"]
 
 
-def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snapshots, object_store, tmp_path):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_replacement_retains_history(snapshots, object_store, tmp_path, interrupted):
     config, documents, state_dir = snapshots
     _, objects, uploads = object_store
     daily = documents["history/daily.json"]
-    daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
+    daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 2.5)]
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
     daily_key = "canones/v2/history/daily.json"
     objects[daily_key] = gzip.decompress(objects[daily_key])
+    if interrupted:
+        del objects["canones/v2/current.json"]
     old_config = config
     config = {**config, "source_root": tmp_path / "replacement-public"}
 
@@ -158,7 +178,7 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
             "date": "2026-11-26",
             "generation_started_at": start,
             "verified": False,
-            "rows": [{"at": start, "rain_mm": 0}],
+            "rows": [rain_row(start, 0)],
         },
     )
     objects["canones/v2/history/detail/2026-08-01.json"] = b"{}"
@@ -169,13 +189,17 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
     after = json.loads(gzip.decompress(objects[daily_key]))
     assert after["record_started_at"] == "2026-11-24T20:00:00Z"
     assert after["rows"] == [
-        {"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5},
-        {"at": "2026-11-25T07:00:00Z", "rain_mm": None},
+        rain_row("2026-11-24T07:00:00Z", 2.5),
+        rain_row("2026-11-25T07:00:00Z", None),
     ]
-    assert json.loads((replacement_state / "recovery-boundary.json").read_text()) == {
-        "generation_started_at": start,
-        "previous_at": "2026-11-25T20:25:00Z",
-    }
+    boundary = replacement_state / "recovery-boundary.json"
+    if interrupted:
+        assert not boundary.exists()
+    else:
+        assert json.loads(boundary.read_text()) == {
+            "generation_started_at": start,
+            "previous_at": "2026-11-25T20:25:00Z",
+        }
     assert "canones/v2/history/detail/2026-11-26.json" in objects
     assert "canones/v2/history/detail/2026-08-01.json" in objects
     assert "canones/v2/history/detail/keep.json" in objects

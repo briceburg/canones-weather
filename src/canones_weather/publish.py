@@ -222,6 +222,7 @@ def publish(config, *, state_dir):
             data = json.loads(body)
             if data["generation_started_at"] != generation:
                 continue
+            station.validate_rows(data["rows"])
             if (
                 data["schema_version"] != station.SCHEMA_VERSION
                 or data["verified"] is not current["verified"]
@@ -256,8 +257,14 @@ def publish(config, *, state_dir):
                     if_changed=True,
                 )
         archive_start = current["record_started_at"]
-        if previous_current:
-            archive_start = min(archive_start, previous_current["record_started_at"], key=instant)
+        # An interrupted upload can leave durable history without current.json.
+        prior = previous_current
+        if prior is None:
+            daily = HISTORY_FILES["daily"]
+            prior, _ = read_object(client, bucket, f"{prefix}/{daily}")
+            compatible_history(prior, histories[daily])
+        if prior:
+            archive_start = min(archive_start, prior["record_started_at"], key=instant)
         current["record_started_at"] = archive_start
 
         uploaded = expired = 0
@@ -291,6 +298,8 @@ def publish(config, *, state_dir):
             previous, condition = read_object(client, bucket, f"{prefix}/{name}")
             merged = merge_detail(previous, data) if name in detail else merge_history(previous, data, first)
             if merged != previous:
+                if previous and not merged.get("expired"):
+                    station.validate_rows(merged["rows"], summary=data.get("cadence") in ("daily", "hourly"))
                 put(name, merged, condition)
             receipts[name] = digest
             write_json(receipt, receipts)

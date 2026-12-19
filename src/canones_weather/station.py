@@ -16,6 +16,40 @@ HISTORY_RETENTION_SECONDS = HISTORY_RETENTION_DAYS * 86400
 HISTORY_FILES = {cadence: f"history/{cadence}.json" for cadence in ("daily", "hourly", "recent")}
 
 
+PRESSURE_FIELDS = (
+    ("station_pressure_hpa", "pressure", "avg", "mbar"),
+    ("sea_level_pressure_hpa", "barometer", "avg", "mbar"),
+    ("altimeter_hpa", "altimeter", "avg", "mbar"),
+)
+HISTORY_FIELDS = (
+    *PRESSURE_FIELDS,
+    ("temperature_c", "outTemp", "avg", "degree_C"),
+    ("garage_temperature_c", "extraTemp1", "avg", "degree_C"),
+    ("humidity_pct", "outHumidity", "avg", "percent"),
+    ("wind_speed_m_s", "windSpeed", "avg", "meter_per_second"),
+    ("wind_gust_m_s", "windGust", "max", "meter_per_second"),
+    ("rain_mm", "rain", "sum", "mm"),
+    ("solar_w_m2", "radiation", "avg", "watt_per_meter_squared"),
+)
+SUMMARY_FIELDS = HISTORY_FIELDS + (
+    ("temperature_min_c", "outTemp", "min", "degree_C"),
+    ("temperature_max_c", "outTemp", "max", "degree_C"),
+    ("garage_temperature_min_c", "extraTemp1", "min", "degree_C"),
+    ("garage_temperature_max_c", "extraTemp1", "max", "degree_C"),
+)
+
+
+def validate_rows(rows, *, summary=False):
+    fields = SUMMARY_FIELDS if summary else HISTORY_FIELDS
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Expected a history row")
+        for field, *_ in fields:
+            value = row.get(field, ...)
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+                raise ValueError(f"Missing or invalid {field} at {row.get('at')}")
+
+
 def load_station():
     station = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
     for key in ("id", "name", "timezone"):
@@ -76,6 +110,7 @@ def validate_live_feed(documents, *, check_watermarks=True):
             raise ValueError(f"{path} does not match the current station or dataset")
         if tier.get("cadence") != cadence or not isinstance(tier.get("rows"), list):
             raise ValueError(f"{path} does not match its cadence")
+        validate_rows(tier["rows"], summary=cadence != "recent")
         through = instant(tier.get("through"))
         if instant(tier.get("record_started_at")) != archive_start or (tier["rows"] and through < archive_start):
             raise ValueError(f"{path} does not match the archive start")
