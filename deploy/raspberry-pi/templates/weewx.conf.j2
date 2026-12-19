@@ -15,7 +15,7 @@ log_failure = True
 [EcowittHttp]
     driver = user.ecowitt_http
     ip_address = {{ weather_gateway | urlsplit('netloc') }}
-    poll_interval = 20
+    poll_interval = 5
     max_tries = 3
     retry_wait = 5
     url_timeout = 5

@@ -48,12 +48,19 @@ requires a reporting WS90 alone on the primary sensor page and a piezo year
 counter. This is a deployment check. Disable both and redeploy before changing
 sensors, then repeat commissioning. Keep WeeWX debug logging off.
 
-WeeWX sends only new, complete software intervals after startup. The mixed
-public archive remains unverified. Neither service replays it or uses it to
-fill precipitation gaps. Rain totals resume as contiguous live intervals
-cover the hour, local day or trailing 24 hours. WU uses five-minute records
-and calculated sea-level pressure. CWOP uses ten-minute posting and the
-altimeter setting. Both exclude garage, indoor and reference observations.
+Only live five-minute intervals starting after service startup qualify. An
+interval can contain fewer samples after a brief outage. Missing outdoor
+temperature or humidity blocks the report. Rain totals require contiguous
+live intervals for each reporting window. Neither service fills gaps from
+the public archive or sends indoor, garage or reference readings.
+
+- [Weather Underground](https://support.weather.com/s/article/PWS-Upload-Protocol)
+  receives sea-level pressure and the five-minute peak gust. Instantaneous wind
+  uses the latest gateway reading at or before the interval end, if fresh.
+- [CWOP](https://www.weather.gov/media/epz/mesonet/CWOP-OfficialGuide.pdf#page=19)
+  posts every ten minutes using the altimeter setting, two-minute mean speed,
+  speed-weighted direction and ten-minute maximum reported gust. A polling gap
+  longer than the WS90 reporting interval invalidates the affected wind window.
 
 Compare UTC times, pressure, temperature, wind and rain against the received
 reports before recording IDs and links in [station notes](station.md).

@@ -4,24 +4,20 @@ import math
 import time
 from collections import deque
 
+import weewx.accum
 import weewx.restx
 from weeutil.weeutil import startOfDay
 
 from canones_weather.station import ARCHIVE_INTERVAL as STEP
 
 SLOTS_PER_HOUR = 3600 // STEP
-FIELDS = (
-    "outTemp",
-    "outHumidity",
-    "dewpoint",
-    "barometer",
-    "altimeter",
-    "windSpeed",
-    "windDir",
-    "windGust",
-    "radiation",
-    "UV",
-)
+WS90_REPORT_SECONDS = 8.8
+GUST_SECONDS = 600
+COMMON = ("outTemp", "outHumidity", "radiation")
+
+
+def readings(record, fields):
+    return {key: record[key] for key in fields if record.get(key) is not None and math.isfinite(record[key])}
 
 
 class LiveArchive:
@@ -31,7 +27,20 @@ class LiveArchive:
         self.started = time.time()
         self.last = 0
         self.rain = deque(maxlen=25 * SLOTS_PER_HOUR)
+        self.wind = deque()
         super().__init__(engine, config_dict)
+        if hasattr(self, "archive_queue"):
+            self.bind(weewx.NEW_LOOP_PACKET, self.capture_wind)
+
+    def capture_wind(self, event):
+        packet = event.packet
+        if packet["usUnits"] != weewx.METRICWX:
+            return
+        stamp = packet["dateTime"]
+        # WeeWX collects more packets before it delivers the previous archive.
+        while self.wind and self.wind[0][0] <= stamp - GUST_SECONDS - STEP:
+            self.wind.popleft()
+        self.wind.append((stamp, readings(packet, ("windSpeed", "windDir", "windGust"))))
 
     def new_archive_record(self, event):
         if getattr(event, "origin", None) != "software":
@@ -47,7 +56,7 @@ class LiveArchive:
         ):
             return
 
-        data = {key: record[key] for key in FIELDS if record.get(key) is not None and math.isfinite(record[key])}
+        data = self.observations(record)
         if "outTemp" not in data or not 0 < data.get("outHumidity", 0) <= 100:
             return
 
@@ -59,8 +68,7 @@ class LiveArchive:
             self.rain.append(amount)
         self.last = end
 
-        # Explicit None prevents RESTThread from filling gaps from the mixed
-        # pilot/recovery database. Wait for complete live windows after restart.
+        # Explicit None prevents WeeWX from filling gaps from the mixed archive.
         values = list(self.rain)
         day_slots = (end - startOfDay(end)) // STEP
         for field, slots in (("hourRain", SLOTS_PER_HOUR), ("rain24", 24 * SLOTS_PER_HOUR), ("dayRain", day_slots)):
@@ -70,8 +78,44 @@ class LiveArchive:
 
 
 class Wunderground(LiveArchive, weewx.restx.StdWunderground):
-    pass
+    def observations(self, record):
+        data = readings(record, COMMON + ("barometer", "dewpoint", "UV", "windGust"))
+        end = record["dateTime"]
+        for stamp, wind in reversed(self.wind):
+            if stamp <= end:
+                if end - stamp <= WS90_REPORT_SECONDS and "windSpeed" in wind:
+                    data.update(readings(wind, ("windSpeed", "windDir")))
+                break
+        return data
 
 
 class CWOP(LiveArchive, weewx.restx.StdCWOP):
-    pass
+    def wind_window(self, end, seconds, field):
+        # Reject gaps long enough to miss a WS90 transmission. Repeated polls
+        # represent time at the reported value, not independent sensor readings.
+        last = end - seconds
+        if self.started > last:
+            return []
+        samples = []
+        for stamp, wind in self.wind:
+            if last < stamp <= end:
+                if field not in wind or stamp - last > WS90_REPORT_SECONDS:
+                    return []
+                samples.append(wind)
+                last = stamp
+        return samples if end - last <= WS90_REPORT_SECONDS else []
+
+    def observations(self, record):
+        data = readings(record, COMMON + ("altimeter",))
+        end = record["dateTime"]
+        if winds := self.wind_window(end, 120, "windSpeed"):
+            mean = weewx.accum.VecStats()
+            for wind in winds:
+                mean.addSum((wind["windSpeed"], wind.get("windDir")))
+            data["windSpeed"] = mean.avg
+            # Report north as 360. Calm or cancelling vectors have no bearing.
+            if mean.dirsumtime == mean.count and mean.vec_avg > 1e-9:
+                data["windDir"] = round(mean.vec_dir) or 360
+        if gusts := self.wind_window(end, GUST_SECONDS, "windGust"):
+            data["windGust"] = max(wind["windGust"] for wind in gusts)
+        return data

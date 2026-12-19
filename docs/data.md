@@ -26,7 +26,8 @@ Publish `canones/v2/current.json`, matching the shape of
   the measured change over three elapsed hours. Either endpoint missing
   makes the change null. Changes under 0.5 hPa in magnitude display as steady.
 - `garage`: WN31 channel 1 provenance and `temperature_c`, when present in the feed.
-- `verified`: whether the outdoor sensor mapping has been verified.
+- `verified`: whether the entire dataset has verified outdoor sources. The
+  [mixed archive](station.md#sensor-mapping) remains `false`.
 - `generation_started_at`: first native observation in this collector archive.
 - `record_started_at`: earliest retained observation, including recovered data
   and prior collectors. Backfill can move this timestamp earlier.
