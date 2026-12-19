@@ -6,7 +6,12 @@ networks. Both upload services are disabled by default.
 ## Station health
 
 [Station health](../.github/workflows/station-health.yml) runs `bin/check-station`
-hourly. It retries once before failing on observations older than 15 minutes,
+on an hourly schedule. When no scheduled check has succeeded in 90 minutes,
+the hourly reference workflow runs the same read-only station check independently.
+Both schedules depend on GitHub. For independent monitoring, run
+`bin/check-station` on an external scheduler and alert on a nonzero exit.
+
+The check retries once before failing on observations older than 15 minutes,
 inconsistent feeds, missing primary readings or timestamp gaps in the past day.
 Daily and manual runs add `--daily` for measurement warnings and run
 `node bin/check-dashboard.mjs` in Chrome. The browser checks fresh local readings,

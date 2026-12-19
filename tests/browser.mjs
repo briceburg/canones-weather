@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import {once} from "node:events";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {createInterface} from "node:readline";
 import {setTimeout as delay} from "node:timers/promises";
 
 export const browser = process.env.CHROME_BIN || ["chromium", "chromium-browser", "google-chrome"]
@@ -43,16 +44,18 @@ export async function withBrowser(run, {localFixture = false} = {}) {
     chrome = spawn(browser, [
       "--headless", ...(localFixture ? ["--no-sandbox"] : []), "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run",
       "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1280,1000", "about:blank",
-    ], {stdio: ["ignore", "ignore", "inherit"]});
-    const port = await waitFor(
-      () => readFile(join(profile, "DevToolsActivePort"), "utf8").then((data) => data.split("\n")[0], () => null),
-      (port) => {
-        assert.equal(chrome.exitCode, null, `${browser} exited before DevTools started`);
-        return Boolean(port);
-      }, 300,
-    );
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const page = targets.find(({type}) => type === "page");
+    ], {stdio: ["ignore", "ignore", "pipe"]});
+    let port;
+    createInterface({input: chrome.stderr}).on("line", line => {
+      console.error(line);
+      port ??= line.match(/^DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
+    });
+    const page = await waitFor(async () => {
+      assert.equal(chrome.exitCode, null, `${browser} exited before DevTools started`);
+      if (!port) return;
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      return targets.find(target => target.type === "page" && target.webSocketDebuggerUrl);
+    }, Boolean, 300);
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await Promise.race([
       once(socket, "open"),
