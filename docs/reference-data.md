@@ -206,6 +206,11 @@ the feed’s last observation, excluding trailing provider lag. A missing field
 or low count warns without triggering refresh. Temperature pairs require both
 extremes on the same date. Reported zero rain counts.
 
+The live comparison shows how many of the last 24 completed hours or 30
+reporting dates through today have a plotted value for the selected metric.
+Either temperature extreme counts for the chart. The monitoring summary
+also checks paired highs and lows.
+
 Keep sparse Abiquiú, Bodega and Sóller histories for historical comparisons.
 For recent New Mexico coverage, compare Valles Caldera separately. Same-station
 ACIS airport data can be earlier than GHCN. Verify reporting days, units and
