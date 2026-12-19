@@ -6,10 +6,9 @@ networks. Both upload services are disabled by default.
 ## Station health
 
 [Station health](../.github/workflows/station-health.yml) runs `bin/check-station`
-on an hourly schedule. When no scheduled check has succeeded in 90 minutes,
-the hourly reference workflow runs the same read-only station check independently.
-Both schedules depend on GitHub. For independent monitoring, run
-`bin/check-station` on an external scheduler and alert on a nonzero exit.
+hourly. The hourly reference schedule also calls this read-only check at a
+different minute. Both depend on GitHub. For independent monitoring, run
+`bin/check-station` externally and alert on a nonzero exit.
 
 The check retries once before failing on observations older than 15 minutes,
 inconsistent feeds, missing primary readings or timestamp gaps in the past day.

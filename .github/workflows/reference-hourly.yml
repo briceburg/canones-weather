@@ -17,26 +17,11 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
-  station-watchdog:
+  station:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check station after a scheduling gap
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          count=$(gh run list --workflow station-health.yml --event schedule --status success \
-            --created ">=$(date -u -d '90 minutes ago' +%FT%TZ)" --limit 1 --json databaseId --jq length)
-          if [[ $count == 0 ]]; then bin/check-station; fi
+    uses: ./.github/workflows/station-health.yml
 
-  reference-watchdog:
+  watchdog:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
