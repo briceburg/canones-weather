@@ -304,7 +304,7 @@ async function checkReferenceRefresh({ click, view, evaluate, refresh, waitForSe
     v?.series.some((name) => name.startsWith("Bodega")) && v.series.some((name) => name.startsWith("Valles Caldera")));
   assert.deepEqual(hourly.bounds, [now + HOUR - 7 * DAY, now + HOUR]);
   assert(!await evaluate('document.querySelector("[data-control=santa-fe]").disabled'));
-  assert.match(await evaluate('document.getElementById("control-note").textContent'), /Bodega Marine .*delayed/);
+  assert.match(await evaluate('document.getElementById("control-note").textContent'), /Bodega Marine .*0 of last 24 hours · delayed/);
   fixture["/references/hourly/valles-caldera.json"] = {};
   await refresh(15 * MINUTE);
   await waitFor(() => evaluate('document.getElementById("control-note").textContent'),
