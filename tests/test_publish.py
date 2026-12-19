@@ -14,80 +14,36 @@ def rain_row(at, rain):
 
 
 @pytest.fixture
-def snapshots(tmp_path):
-    observed_at = "2026-11-25T20:25:00Z"
-    start = "2026-11-24T20:00:00Z"
-    live = {"schema_version": 2, "kind": "live", "generation_started_at": start, "verified": False}
-    documents = {
-        "current.json": {
-            **live,
-            "station": {"id": "canones"},
-            "observed_at": observed_at,
-            "record_started_at": start,
-        },
-    }
-    for cadence, through in [
-        ("daily", "2026-11-25T07:00:00Z"),
-        ("hourly", "2026-11-25T20:00:00Z"),
-        ("recent", observed_at),
-    ]:
-        documents[f"history/{cadence}.json"] = {
-            **live,
-            "station_id": "canones",
-            "record_started_at": start,
-            "cadence": cadence,
-            "through": through,
-            "rows": [],
-        }
+def snapshots(tmp_path, feed):
     config = {
         "source_root": tmp_path / "public",
         "endpoint_url": "https://example.r2.cloudflarestorage.com",
         "bucket": "test-weather",
         "key_prefix": "canones/",
     }
-    return config, documents, tmp_path / "publisher"
+    return config, feed, tmp_path / "publisher"
 
 
 @pytest.mark.parametrize(
-    "invalid",
+    "path,change",
     [
-        "sample",
-        "reference",
-        "dataset",
-        "observation",
-        "future_history",
-        "cadence",
-        "mixed_provenance",
-        "missing_pressure",
+        ("recent", {"kind": "sample"}),
+        ("recent", {"kind": "reference"}),
+        ("daily", {"generation_started_at": "2026-11-25T20:25:00Z"}),
+        ("recent", {"through": "2026-11-25T20:20:00Z"}),
+        ("daily", {"through": "2026-11-26T07:00:00Z"}),
+        ("daily", {"cadence": "hourly"}),
+        ("daily", {"verified": True}),
+        ("daily", {"rows": [{"at": "2026-11-24T07:00:00Z", "rain_mm": 0}]}),
     ],
 )
-def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, invalid):
+def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, path, change):
     config, documents, state_dir = snapshots
-    current = documents["current.json"]
-    recent = documents["history/recent.json"]
-    daily = documents["history/daily.json"]
-    if invalid in ("sample", "reference"):
-        recent["kind"] = invalid
-    elif invalid == "missing_pressure":
-        daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 0)]
-        del daily["rows"][0]["station_pressure_hpa"]
-    elif invalid == "dataset":
-        daily["generation_started_at"] = current["observed_at"]
-    elif invalid == "observation":
-        recent["through"] = "2026-11-25T20:20:00Z"
-    elif invalid == "future_history":
-        daily["through"] = "2026-11-26T07:00:00Z"
-    elif invalid == "cadence":
-        daily["cadence"] = "hourly"
-    else:
-        current["verified"] = True
+    documents[f"history/{path}.json"].update(change)
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
 
-    def forbidden_client(*args, **kwargs):
-        pytest.fail("Invalid data must be rejected before opening a publishing client")
-
-    monkeypatch.setattr("canones_weather.publish.boto3.client", forbidden_client)
+    monkeypatch.setattr("canones_weather.publish.publishing_client", lambda _: pytest.fail("Invalid feed reached R2"))
     with pytest.raises(ValueError):
         publish(config, state_dir=state_dir)
 
@@ -152,7 +108,6 @@ def test_replacement_retains_history(snapshots, object_store, tmp_path, interrup
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
     daily_key = "canones/v2/history/daily.json"
-    objects[daily_key] = gzip.decompress(objects[daily_key])
     if interrupted:
         del objects["canones/v2/current.json"]
     old_config = config

@@ -148,6 +148,9 @@ def build_site(repo_root, output_root):
         config = json.loads(config_path.read_text())
         config["station"] = metadata.station_identity(station)
         config["history"] = {
+            "schema_version": metadata.SCHEMA_VERSION,
+            "detail_fields": [field[0] for field in metadata.HISTORY_FIELDS],
+            "summary_fields": [field[0] for field in metadata.SUMMARY_FIELDS],
             "interval_seconds": metadata.ARCHIVE_INTERVAL,
             "detail_days": metadata.HISTORY_RETENTION_DAYS,
             "hourly_days": metadata.HOURLY_HISTORY_DAYS,

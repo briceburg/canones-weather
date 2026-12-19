@@ -245,18 +245,15 @@ def publish(config, *, state_dir):
                 or previous_current["verified"] is not current["verified"]
             ):
                 raise ValueError("Stored observations belong to a different verification status")
-            if instant(previous_current["observed_at"]) > observed_at:
-                raise ValueError("Stored observations are newer than the local feed")
-        boundary_file = state_dir / "recovery-boundary.json"
-        if previous_current and previous_current["generation_started_at"] != generation:
             previous_at = previous_current["observed_at"]
-            if instant(previous_at) < first:
+            if instant(previous_at) > observed_at:
+                raise ValueError("Stored observations are newer than the local feed")
+            if previous_current["generation_started_at"] != generation and instant(previous_at) < first:
                 write_json(
-                    boundary_file,
+                    state_dir / "recovery-boundary.json",
                     {"generation_started_at": generation, "previous_at": previous_at},
                     if_changed=True,
                 )
-        archive_start = current["record_started_at"]
         # An interrupted upload can leave durable history without current.json.
         prior = previous_current
         if prior is None:
@@ -264,8 +261,7 @@ def publish(config, *, state_dir):
             prior, _ = read_object(client, bucket, f"{prefix}/{daily}")
             compatible_history(prior, histories[daily])
         if prior:
-            archive_start = min(archive_start, prior["record_started_at"], key=instant)
-        current["record_started_at"] = archive_start
+            current["record_started_at"] = min(current["record_started_at"], prior["record_started_at"], key=instant)
 
         uploaded = expired = 0
 
@@ -286,8 +282,8 @@ def publish(config, *, state_dir):
             uploaded += 1
             log.debug("Published %s for dataset %s", name, generation)
 
-        for name, data in histories.items():
-            data["record_started_at"] = archive_start
+        for data in histories.values():
+            data["record_started_at"] = current["record_started_at"]
         history_objects = {
             name: (data, sha256(json.dumps(data, sort_keys=True).encode()).hexdigest())
             for name, data in histories.items()

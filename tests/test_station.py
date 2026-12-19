@@ -16,26 +16,16 @@ from canones_weather.site import build_site, check_pages_history
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
+def test_station_pages_waits_for_history_from_current_dataset(monkeypatch, feed):
     monkeypatch.setenv("CF_PAGES", "1")
     monkeypatch.setenv("CF_PAGES_BRANCH", "main")
-    timestamp = "2026-11-25T20:25:00Z"
-    live = {
-        "kind": "live",
-        "schema_version": 2,
-        "verified": False,
-        "generation_started_at": timestamp,
-        "record_started_at": timestamp,
-    }
-    payloads = {"current.json": {**live, "station": {"id": "canones"}, "observed_at": timestamp}}
-    history = {**live, "station_id": "canones", "through": timestamp, "record_started_at": timestamp, "rows": []}
-    payloads.update({f"history/{cadence}.json": {**history, "cadence": cadence} for cadence in ("recent", "hourly")})
+    daily = feed.pop("history/daily.json")
 
     def fetch(request, *, timeout):
         name = request.full_url.split("/canones/v2/", 1)[1]
-        if name not in payloads:
+        if name not in feed:
             raise FileNotFoundError(name)
-        body = json.dumps(payloads[name]).encode()
+        body = json.dumps(feed[name]).encode()
         if name == "history/daily.json":
             assert request.get_header("Accept-encoding") == "gzip"
             body = gzip.compress(body)
@@ -47,11 +37,10 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
     monkeypatch.setenv("CF_PAGES_URL", "https://build.canones-weather.pages.dev")
     with pytest.raises(SystemExit, match=r"history/daily\.json"):
         check_pages_history(ROOT)
-    daily = {**history, "cadence": "daily"}
-    payloads["history/daily.json"] = {**daily, "generation_started_at": "2026-11-26T00:00:00Z"}
+    feed["history/daily.json"] = {**daily, "generation_started_at": "2026-11-26T00:00:00Z"}
     with pytest.raises(SystemExit, match="does not match.*dataset"):
         check_pages_history(ROOT)
-    payloads["history/daily.json"] = daily
+    feed["history/daily.json"] = daily
     check_pages_history(ROOT)
 
 

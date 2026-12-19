@@ -209,10 +209,6 @@ const pressureTypes = {
   station: {label: "Station pressure", field: "station_pressure_hpa"},
   altimeter: {label: "Altimeter setting", field: "altimeter_hpa"},
 };
-const detailFields = ["temperature_c", "garage_temperature_c", "humidity_pct", "wind_speed_m_s",
-  "wind_gust_m_s", "rain_mm", "solar_w_m2", ...Object.values(pressureTypes).map(({field}) => field)];
-const summaryFields = [...detailFields, "temperature_min_c", "temperature_max_c",
-  "garage_temperature_min_c", "garage_temperature_max_c"];
 const units = () => ({
   pressure: state.units === "us" ? "inHg" : "hPa",
   temperature: state.units === "us" ? "°F" : "°C",
@@ -235,7 +231,7 @@ const partialBarStyle = {
 };
 
 function validEnvelope(data) {
-  if (data.schema_version !== 2 || data.kind !== state.mode ||
+  if (data.schema_version !== settings.history.schema_version || data.kind !== state.mode ||
       typeof data.verified !== "boolean" || !numeric(parseTimestamp(data.generation_started_at)))
     throw new Error("The feed does not match the selected data source.");
 }
@@ -296,7 +292,7 @@ function validHistory(data, cadence) {
   return history;
 }
 function validateHistoryFields(row, summary) {
-  for (const field of summary ? summaryFields : detailFields)
+  for (const field of summary ? settings.history.summary_fields : settings.history.detail_fields)
     if (row[field] !== null && !numeric(row[field])) throw new Error("History contains an invalid value.");
 }
 function archiveVerified() {
