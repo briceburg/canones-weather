@@ -17,6 +17,10 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
+  station:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/station-health.yml
+
   watchdog:
     runs-on: ubuntu-latest
     timeout-minutes: 2
