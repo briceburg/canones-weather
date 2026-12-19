@@ -217,7 +217,7 @@ def documents(manager, record, previous=None):
             "temperature_c": number(metric.get("extraTemp1")),
         },
         "outdoor": {
-            "source": "GW3000 primary outdoor (unverified)",
+            "source": "GW3000 primary outdoor sensor",
             "temperature_c": number(metric.get("outTemp")),
             "humidity_pct": number(metric.get("outHumidity")),
             "wind_speed_m_s": number(metric.get("windSpeed")),

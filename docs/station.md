@@ -42,8 +42,9 @@ Allow extra time for initial uploads and outage recovery.
 
 ## Sensor mapping
 
-The WS90 supplies outdoor observations. The garage WN31 uses auxiliary
-channel 1. A WN32 overrides primary outdoor temperature and humidity.
+The first record with separate WS90 outdoor and WN31 garage readings ends
+December 1, 2026 at 7:35 PM MST. Earlier station temperatures and humidity
+include the garage WN32, which overrides the WS90. Keep the WN31 on channel 1.
 Verify channel mapping and fallback behavior with actual readings during
 sensor loss.
 

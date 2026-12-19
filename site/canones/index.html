@@ -104,16 +104,14 @@
             </div>
           </div>
         </section>
-        <div class="notice" id="notice" role="status">
-          <span id="notice-text"
-            >Station readings and history are illustrative samples. Selected
-            controls use real, attributed reference data.</span
-          ><a href="./data/sample/current.json" id="json-link">View JSON ↗</a>
-        </div>
+        <p class="notice" id="notice" role="status">
+          Station readings and history are illustrative samples. Selected
+          controls use real, attributed reference data.
+        </p>
         <noscript
           ><p class="no-script">
             Enable JavaScript to view observations and interactive charts. The
-            sample JSON remains available above.
+            sample JSON remains available below.
           </p></noscript
         >
         <section class="observation-layout" aria-label="Current conditions">
@@ -335,6 +333,7 @@
             <p>
               Compare local readings with regional stations or download the daily observations.
             </p>
+            <p><a class="small" href="./data/sample/current.json" id="json-link">Current observation · JSON ↗</a></p>
             <p><a class="small" href="{{ daily_history_url }}">Public daily history · JSON ↗</a></p>
             <p id="provenance">Sample observations</p>
             <a class="small" href="https://github.com/briceburg/canones-weather"

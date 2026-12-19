@@ -374,13 +374,7 @@ p {
   border-radius: 9px;
   padding: 12px 17px;
   font-size: 0.8rem;
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
   margin: 0 0 28px;
-}
-.notice a {
-  white-space: nowrap;
 }
 .notice.error {
   border-color: #70433e;
@@ -823,8 +817,6 @@ p {
     padding: 17px 3px;
   }
   .notice {
-    flex-direction: column;
-    gap: 5px;
     font-size: 0.75rem;
   }
   .history-panel {

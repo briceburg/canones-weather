@@ -365,7 +365,7 @@ async function checkSampleMode({ click, view, evaluate, waitForSeries }, {anchor
     /Bodega Marine · through Aug 14, 2026/);
   fixture["/data/sample/current.json"] = null;
   await click('[data-mode="live"]', '[data-mode="sample"]');
-  await waitFor(() => evaluate('document.getElementById("notice-text").textContent'),
+  await waitFor(() => evaluate('document.getElementById("notice").textContent'),
     (text) => text === "Sample current observations could not be loaded.");
   const sampleWithoutCurrent = await waitForSeries("Sample station");
   assert.deepEqual(sampleWithoutCurrent.bounds, [anchor - 30 * DAY, anchor]);

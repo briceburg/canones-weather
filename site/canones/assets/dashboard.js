@@ -359,7 +359,8 @@ async function refreshFeed(entry, url, validate, {maxAge = -Infinity, retryFaile
   return !data || data !== entry.data || failed !== entry.failed;
 }
 function notice(text, error = false) {
-  $("notice-text").textContent = text;
+  $("notice").hidden = !text;
+  $("notice").textContent = text;
   $("notice").classList.toggle("error", error);
 }
 function selected(group, value) {
@@ -662,9 +663,9 @@ function renderChart() {
     ["temperature_max_c", seasonal ? "avg high" : "high"],
     ["temperature_min_c", seasonal ? "avg low" : "low"],
   ] : [[field, seasonal && isRain ? "total precipitation" : label.toLowerCase()]];
-  const hasReferenceValue = (row) => measurementFields.some(([key]) => numeric(row[key]));
+  const hasValue = (row) => measurementFields.some(([key]) => numeric(row[key]));
   const {selectedReferences, comparisons, controlNote, showReferences, hasReferenceOptions} =
-    chartReferences(cadence, end, seasonal, hasReferenceValue);
+    chartReferences(cadence, end, seasonal, hasValue);
   if (seasonal && comparisons.length) {
     const periods = new Map([...rows, ...comparisons.flatMap((item) => item.rows)].map((row) => [row.start, row]));
     const templates = [...periods.values()].sort((a, b) => a.start - b.start);
@@ -715,7 +716,11 @@ function renderChart() {
     const garageInWindow = inView.has(garageSource);
     const visible = [inView.has(stationSource) && stationName, garageInWindow && garageSource.name,
       comparisons.some(({source}) => inView.has(source)) && "Reference history"].filter(Boolean);
-    const subtitle = `${visible.join(" + ") || "No readings in this window"} · Mountain Time`;
+    let subtitle = `${visible.join(" + ") || "No readings in this window"} · Mountain Time`;
+    const outdoorStart = Date.parse("2026-12-01T19:35:00-07:00");
+    if (!sample && (temperature || metric === "humidity") && inView.has(stationSource) &&
+        rows.some((row, i) => (row.at ?? row.start) < outdoorStart && inWindow(row, i) && hasValue(row)))
+      subtitle += " · Readings before Dec 1, 2026 at 7:35 PM MST include the garage sensor.";
     const garageMessage = garage && !localFeed?.loading
       ? availability({loaded: localLoaded, failed: localFeed?.failed, visible: garageInWindow})
       : "";
@@ -996,9 +1001,7 @@ async function loadCurrent() {
       : entry.data ? "The latest refresh failed. Showing the last observation with its original timestamp."
         : "The live observation feed is unavailable. Please try again later.", true);
   } else if (state.mode === "live") {
-    notice(entry.data.verified
-      ? "Live station observations."
-      : "Temperature and humidity sources are unverified. Earlier readings may include the garage sensor.");
+    notice("");
   }
   renderCurrent();
   renderChart();
