@@ -4,7 +4,7 @@
 flowchart TD
     WS90["WS90 · outdoor"] --> Gateway["GW3000"]
     Garage["WN31 · garage channel 1"] --> Gateway
-    Gateway -->|WeeWX polls every 20 seconds| Pi["Pi · five-minute SQLite archive"]
+    Gateway -->|WeeWX polls every five seconds| Pi["Pi · five-minute SQLite archive"]
     subgraph R2["Public R2 · canones/v2/"]
         History["1. Write history<br/>history/detail/YYYY-MM-DD.json · 90-day detail<br/>history/recent.json · history/hourly.json<br/>history/daily.json · kept indefinitely"]
         Current["2. Write current.json<br/>Latest observation"]

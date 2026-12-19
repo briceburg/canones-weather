@@ -18,10 +18,16 @@ Steep terrain makes the ground estimate sensitive to GPS position.
 
 ## Collection requirements
 
-Configure WeeWX for 20-second gateway polling and five-minute SQLite archive
+Configure WeeWX for five-second gateway polling and five-minute SQLite archive
 records. Use standard aggregation: average temperatures, vector-aggregated wind
 direction, maximum observed gust, and interval rain totals. Verify field mapping,
 units, timestamps, and gust capture against the gateway observations.
+
+The [WS90](https://oss.ecowitt.net/uploads/20251226/WS90%20Manual.pdf#page=23)
+samples wind every two seconds and transmits about every 8.8 seconds. The
+[gateway API](https://oss.ecowitt.net/uploads/20260109/HTTP%20API%20interface%20Protocol%20%28Generic%29-%28V1.0.5-2025-10-08%29%20.pdf#page=3)
+reports the latest wind and a rolling gust. Polls can repeat a report. Wind
+statistics summarize gateway readings and cannot recover every sensor sample.
 
 The publisher checks for changed public snapshots every five minutes,
 independently of website deployments. See the [public data contract](data.md)
