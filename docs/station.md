@@ -59,7 +59,7 @@ values already in W/m² bypass the live lux correction.
 2. Validate primary temperature/humidity, channel mapping, sensor-loss behavior,
    rainfall, wind, elevation, and pressure configuration.
 3. Keep verified observations in a separate dataset. Confirm its public values
-   and timestamps before removing the pilot notice.
-4. Inspect outbound fields for each network. Exclude pilot, recovered,
+   and timestamps before marking sensor sources as verified.
+4. Inspect outbound fields for each network. Exclude unverified, recovered,
    reference, garage and indoor readings. Follow [publishing and discovery](publishing.md)
    for registration and verification.

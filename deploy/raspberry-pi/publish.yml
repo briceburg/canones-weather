@@ -1,5 +1,5 @@
 ---
-- name: Configure bucket-scoped pilot publishing
+- name: Configure bucket-scoped publishing
   hosts: all
   become: true
   gather_facts: false

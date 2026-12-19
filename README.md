@@ -65,7 +65,7 @@ gateway settings or upload observations. Sensor information covers the first inv
 | Guide | What you'll find |
 | --- | --- |
 | [Station notes](docs/station.md) | Equipment, siting, and collection requirements |
-| [Raspberry Pi setup](deploy/raspberry-pi/README.md) | Isolated WeeWX pilot, preflight, and local data snapshots |
+| [Raspberry Pi setup](deploy/raspberry-pi/README.md) | WeeWX setup, preflight and local snapshots |
 | [Website](site/README.md) | Shared design, local previews, and charting |
 | [Public data](docs/data.md) | Observation and history format |
 | [Recovery](docs/disaster-recovery.md) | Outages, archive gaps and SD replay |

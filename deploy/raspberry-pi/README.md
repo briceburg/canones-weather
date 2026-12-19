@@ -1,4 +1,4 @@
-# Raspberry Pi pilot
+# Raspberry Pi collector
 
 The Ansible deployment runs WeeWX 5.5.2 with a pinned Ecowitt HTTP driver, isolated
 from radio-pad. The service polls every 20 seconds, archives every five minutes,
@@ -42,10 +42,10 @@ for pressure calculations. `anemometer_height_m` records wind exposure separatel
 | --- | --- |
 | `/opt/canones-weather` | Root-owned application, virtualenv, and pinned driver |
 | `/var/lib/canones-weather/pilot/weewx.conf` | Collector configuration |
-| `/var/lib/canones-weather/pilot/archive/weewx.sdb` | Pilot archive and daily summaries |
+| `/var/lib/canones-weather/pilot/archive/weewx.sdb` | Archive and daily summaries |
 | `/var/lib/canones-weather/pilot/public/` | `current.json` and `history/{recent,hourly,daily}.json` |
 
-Keep pilot history separate from verified production. Earlier outdoor readings
+Keep unverified history separate from verified observations. Earlier readings
 may include garage WN32 temperature and humidity. The driver maps the WN31 on
 channel 1 to `extraTemp1`. Keep [network uploads](../../docs/publishing.md#weather-networks)
 disabled until commissioning is complete.
@@ -55,7 +55,7 @@ by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
 radiation maps to the gateway's light field. The driver normalizes that field
 to lux. The collector reverses the 126.7 conversion to restore W/m².
 
-## Recover missing pilot observations
+## Recover missing observations
 
 `bin/pi deploy` enables the fifteen-minute recovery timer by default. To deploy with
 scheduled recovery disabled, pass
@@ -75,7 +75,7 @@ failures with `journalctl -u canones-weather-recover.service`. See the
 [recovery runbook](../../docs/disaster-recovery.md#replay-a-saved-sd-capture)
 for timing diagnostics and offline replay.
 
-## Inspect the pilot in the local dashboard
+## Preview a station snapshot
 
 ```sh
 bin/build-site
@@ -83,10 +83,9 @@ bin/pi snapshot
 python3 -m http.server 8000 --directory dist
 ```
 
-Open `http://localhost:8000/canones/`. Snapshot copies the Pi's JSON into the ignored
-build output and selects it as the local feed. It retains the observation's time
-and unverified source. Repeat `bin/pi snapshot` to refresh; this is a snapshot,
-not a continuous connection. `bin/build-site` restores the sample preview.
+Open `http://localhost:8000/canones/`. The preview uses a local copy of the
+Pi’s observations. Repeat `bin/pi snapshot` to refresh or run `bin/build-site`
+to restore the sample preview.
 
 ## SSH authentication
 

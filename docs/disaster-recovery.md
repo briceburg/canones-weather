@@ -57,7 +57,7 @@ and retry failures per month. Validate against cached copies and require local
 and epoch timestamps to agree. Keep WeeWX startup catch-up disabled.
 
 Live rows win even with missing fields. Preserve [SD provenance](station.md#gateway-sd-logging)
-and leave ambiguous intervals empty. The [Pi preview](../deploy/raspberry-pi/README.md#recover-missing-pilot-observations)
+and leave ambiguous intervals empty. The [Pi preview](../deploy/raspberry-pi/README.md#recover-missing-observations)
 reports `sd_rows_by_off_grid_minute` for primary logs in affected months.
 Key `1` counts samples one minute past a five-minute boundary.
 

@@ -8,7 +8,7 @@ of HTML while allowing compressed scripts and styles.
 
 `site-config.json` defines domains, feed URLs and default modes. Local previews
 start with samples. Select **Live** for public observations or use
-[`bin/pi snapshot`](../deploy/raspberry-pi/README.md#inspect-the-pilot-in-the-local-dashboard)
+[`bin/pi snapshot`](../deploy/raspberry-pi/README.md#preview-a-station-snapshot)
 for a local copy. Production defaults to live observations. Missing or stale
 live data never triggers a switch to samples.
 
