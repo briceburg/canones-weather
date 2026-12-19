@@ -68,3 +68,20 @@ def open_archive(station_timezone):
         return weewx.manager.DaySummaryManager.open_with_create(database, schema=weewx.schemas.wview_extended.schema)
 
     return create
+
+
+@pytest.fixture
+def feed():
+    observed_at = "2026-11-25T20:25:00Z"
+    start = "2026-11-24T20:00:00Z"
+    live = dict(schema_version=2, kind="live", generation_started_at=start, record_started_at=start, verified=False)
+    documents = {"current.json": dict(live, station={"id": "canones"}, observed_at=observed_at)}
+    for cadence, through in [
+        ("daily", "2026-11-25T07:00:00Z"),
+        ("hourly", "2026-11-25T20:00:00Z"),
+        ("recent", observed_at),
+    ]:
+        documents[f"history/{cadence}.json"] = dict(
+            live, station_id="canones", cadence=cadence, through=through, rows=[]
+        )
+    return documents

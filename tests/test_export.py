@@ -37,13 +37,12 @@ def test_archive_export_preserves_units_gaps_and_unverified_provenance(tmp_path,
         cadence: json.loads((tmp_path / "public/history" / f"{cadence}.json").read_text())
         for cadence in ("recent", "hourly", "daily")
     }
-    assert current["deployment"]["phase"] == "pilot"
     for cadence, feed in history.items():
         assert feed["cadence"] == cadence
         assert feed["record_started_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(records[0]["dateTime"]))
-        assert current["deployment"] == feed["deployment"]
+        assert current["generation_started_at"] == feed["generation_started_at"]
     assert current["kind"] == "live"
-    assert current["outdoor"]["verified"] is False
+    assert current["verified"] is False
     assert current["garage"]["temperature_c"] is None
     assert current["outdoor"]["temperature_c"] is None
     assert current["outdoor"]["rain_today_mm"] is None

@@ -80,7 +80,7 @@ def check(config, daily):
         value = measurements.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value != rows[-1].get(field):
             raise ValueError(f"Missing or inconsistent {field}")
-    print(f"{observed} ({current['deployment']['phase']}), {len(rows)} recent intervals")
+    print(f"{observed} (verified={current['verified']}), {len(rows)} recent intervals")
     if daily:
         if outdoor.get("wind_direction_deg") is None or not 0 <= outdoor["wind_direction_deg"] <= 360:
             print("::warning::Invalid wind direction")

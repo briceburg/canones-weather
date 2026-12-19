@@ -339,12 +339,12 @@ def test_replacement_fills_initial_gap_and_publishes_it(tmp_path, monkeypatch, o
     assert recover.run(config)["missing"] == 0
 
     publish(publisher, state_dir=state)
-    detail = json.loads(gzip.decompress(objects["canones/history/detail/2026-11-21.json"]))
+    detail = json.loads(gzip.decompress(objects["canones/v2/history/detail/2026-11-21.json"]))
     assert len(detail["rows"]) == 6
     recovered = [row for row in detail["rows"] if row.get("source") == "sd"]
     assert len(recovered) == 2 and all(row["logged_at"] and row["rain_mm"] is None for row in recovered)
-    current = json.loads(objects["canones/current.json"])
-    assert current["deployment"]["dataset_id"] == f"pilot-{START + 900}"
+    current = json.loads(objects["canones/v2/current.json"])
+    assert datetime.fromisoformat(current["generation_started_at"]).timestamp() == START + 900
 
 
 def test_sd_download_budget_is_independent_per_month(monkeypatch):

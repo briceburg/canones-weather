@@ -119,7 +119,14 @@ def main():
                 hourly.append(summary(observations, hour))
         current_day += timedelta(days=1)
     latest = recent[-1]
-    envelope = {"schema_version": 1, "kind": "sample"}
+    first = iso(datetime.combine(START, time(), ZONE).timestamp() + interval)
+    envelope = {
+        "schema_version": station.SCHEMA_VERSION,
+        "kind": "sample",
+        "verified": False,
+        "generation_started_at": first,
+        "record_started_at": first,
+    }
     current = {
         **envelope,
         "station": STATION,
@@ -133,7 +140,6 @@ def main():
         "garage": {"source": "Synthetic sample observations", "temperature_c": latest["garage_temperature_c"]},
         "outdoor": {
             "source": "Synthetic sample observations",
-            "verified": False,
             **{
                 field: latest[field]
                 for field in FIELDS
@@ -149,7 +155,6 @@ def main():
     history = {
         **envelope,
         "station_id": STATION["id"],
-        "record_started_at": iso(datetime.combine(START, time(), ZONE).timestamp() + interval),
     }
     root = Path(__file__).resolve().parent.parent / "site/canones/data/sample"
     midnight = datetime.combine(THROUGH.astimezone(ZONE).date(), time(), ZONE).timestamp()

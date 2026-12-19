@@ -143,7 +143,8 @@ the new layout and retry the station deployment in Pages.
 
 The isolated publisher receives root-only credentials from
 `/etc/canones-weather/r2.env`. Keep the infrastructure token on the deployment host.
-The service rejects samples, mismatched datasets and unverified production data.
+The publisher writes station snapshots under `canones/v2/`. It rejects samples
+and mismatched generations and keeps verified and unverified archives separate.
 Clearing receipts in `/var/lib/canones-weather-publisher/` forces an R2 recheck.
 Compare [feed watermarks](../../docs/data.md#serving-and-freshness) with the
 latest archive record and collector logs.

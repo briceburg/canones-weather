@@ -71,7 +71,7 @@ owns the weather resources; `iceburg-infra` owns the state buckets.
 
 `tofu output -json site_urls` gives website URLs. `tofu output -json publisher`
 gives the bucket, S3 endpoint, region, `key_prefix`, and `public_base_url`.
-Upload `canones/current.json` with `Content-Type: application/json` and
+Upload `canones/v2/current.json` with `Content-Type: application/json` and
 `Cache-Control: public, max-age=60`. Generate timestamped observations on the Pi
 every five minutes; keep permanent archives there. These outputs contain no
 write credentials. Provision a separate bucket-scoped R2 Object Read & Write

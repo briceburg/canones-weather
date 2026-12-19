@@ -6,75 +6,44 @@ from botocore.exceptions import ClientError
 
 from canones_weather.jsonio import write_json
 from canones_weather.publish import EXPIRED_DETAIL, expire_detail, main, merge_detail, publish
+from canones_weather.station import SUMMARY_FIELDS
+
+
+def rain_row(at, rain):
+    return {**dict.fromkeys(field for field, *_ in SUMMARY_FIELDS), "at": at, "rain_mm": rain}
 
 
 @pytest.fixture
-def snapshots(tmp_path):
-    observed_at = "2026-11-25T20:25:00Z"
-    deployment = {"phase": "pilot", "dataset_id": "pilot-check", "notice": "Pilot data"}
-    live = {"schema_version": 1, "kind": "live"}
-    documents = {
-        "current.json": {
-            **live,
-            "deployment": deployment.copy(),
-            "station": {"id": "canones"},
-            "observed_at": observed_at,
-            "outdoor": {"verified": False},
-        },
-    }
-    for cadence, through in [
-        ("daily", "2026-11-25T07:00:00Z"),
-        ("hourly", "2026-11-25T20:00:00Z"),
-        ("recent", observed_at),
-    ]:
-        documents[f"history/{cadence}.json"] = {
-            **live,
-            "station_id": "canones",
-            "deployment": deployment.copy(),
-            "record_started_at": "2026-11-24T20:00:00Z",
-            "cadence": cadence,
-            "through": through,
-            "rows": [],
-        }
+def snapshots(tmp_path, feed):
     config = {
         "source_root": tmp_path / "public",
         "endpoint_url": "https://example.r2.cloudflarestorage.com",
         "bucket": "test-weather",
         "key_prefix": "canones/",
     }
-    return config, documents, tmp_path / "publisher"
+    return config, feed, tmp_path / "publisher"
 
 
 @pytest.mark.parametrize(
-    "invalid",
-    ["sample", "reference", "dataset", "observation", "future_history", "cadence", "unverified_production"],
+    "path,change",
+    [
+        ("recent", {"kind": "sample"}),
+        ("recent", {"kind": "reference"}),
+        ("daily", {"generation_started_at": "2026-11-25T20:25:00Z"}),
+        ("recent", {"through": "2026-11-25T20:20:00Z"}),
+        ("daily", {"through": "2026-11-26T07:00:00Z"}),
+        ("daily", {"cadence": "hourly"}),
+        ("daily", {"verified": True}),
+        ("daily", {"rows": [{"at": "2026-11-24T07:00:00Z", "rain_mm": 0}]}),
+    ],
 )
-def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, invalid):
+def test_rejects_inconsistent_publication_before_connecting(snapshots, monkeypatch, path, change):
     config, documents, state_dir = snapshots
-    current = documents["current.json"]
-    recent = documents["history/recent.json"]
-    daily = documents["history/daily.json"]
-    if invalid in ("sample", "reference"):
-        recent["kind"] = invalid
-    elif invalid == "dataset":
-        daily["deployment"]["dataset_id"] = "different-archive"
-    elif invalid == "observation":
-        recent["through"] = "2026-11-25T20:20:00Z"
-    elif invalid == "future_history":
-        daily["through"] = "2026-11-26T07:00:00Z"
-    elif invalid == "cadence":
-        daily["cadence"] = "hourly"
-    else:
-        for document in documents.values():
-            document["deployment"]["phase"] = "production"
-        assert current["outdoor"]["verified"] is False
+    documents[f"history/{path}.json"].update(change)
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
 
-    def forbidden_client(*args, **kwargs):
-        pytest.fail("Invalid data must be rejected before opening a publishing client")
-
-    monkeypatch.setattr("canones_weather.publish.boto3.client", forbidden_client)
+    monkeypatch.setattr("canones_weather.publish.publishing_client", lambda _: pytest.fail("Invalid feed reached R2"))
     with pytest.raises(ValueError):
         publish(config, state_dir=state_dir)
 
@@ -89,7 +58,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     interrupted = True
 
     def put_object(**request):
-        if interrupted and request["Key"] == "canones/history/hourly.json":
+        if interrupted and request["Key"] == "canones/v2/history/hourly.json":
             raise ConnectionError("Connection interrupted during hourly upload")
         save(**request)
 
@@ -100,7 +69,7 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
 
     with pytest.raises(ConnectionError):
         publish(config, state_dir=state_dir)
-    assert keys() == ["canones/history/daily.json"]
+    assert keys() == ["canones/v2/history/daily.json"]
 
     interrupted = False
     config_file = state_dir.parent / "config.json"
@@ -109,10 +78,10 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     monkeypatch.setattr("sys.argv", ["publish", str(config_file)])
     main()
     assert keys() == [
-        "canones/history/daily.json",
-        "canones/history/hourly.json",
-        "canones/history/recent.json",
-        "canones/current.json",
+        "canones/v2/history/daily.json",
+        "canones/v2/history/hourly.json",
+        "canones/v2/history/recent.json",
+        "canones/v2/current.json",
     ]
     for request in uploaded[:-1]:
         assert request["ContentEncoding"] == "gzip"
@@ -123,32 +92,32 @@ def test_failed_publication_resumes_and_same_watermark_corrections_upload(snapsh
     assert keys() == []
 
     daily = documents["history/daily.json"]
-    daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
+    daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 2.5)]
     write_json(config["source_root"] / "history/daily.json", daily)
     publish(config, state_dir=state_dir)
-    assert keys() == ["canones/history/daily.json"]
+    assert keys() == ["canones/v2/history/daily.json"]
 
 
-def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snapshots, object_store, tmp_path):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_replacement_retains_history(snapshots, object_store, tmp_path, interrupted):
     config, documents, state_dir = snapshots
     _, objects, uploads = object_store
     daily = documents["history/daily.json"]
-    daily["rows"] = [{"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5}]
+    daily["rows"] = [rain_row("2026-11-24T07:00:00Z", 2.5)]
     for name, data in documents.items():
         write_json(config["source_root"] / name, data)
     publish(config, state_dir=state_dir)
-    daily_key = "canones/history/daily.json"
-    objects[daily_key] = gzip.decompress(objects[daily_key])
+    daily_key = "canones/v2/history/daily.json"
+    if interrupted:
+        del objects["canones/v2/current.json"]
     old_config = config
     config = {**config, "source_root": tmp_path / "replacement-public"}
 
     current = documents["current.json"]
     start = "2026-11-26T15:00:00Z"
-    current["observed_at"] = current["generation_started_at"] = start
+    current["observed_at"] = start
     for data in documents.values():
-        data["deployment"]["dataset_id"] = "replacement"
-        if "cadence" in data:
-            data["record_started_at"] = start
+        data["generation_started_at"] = data["record_started_at"] = start
     daily["through"] = "2026-11-26T07:00:00Z"
     daily["rows"] = []
     for key in ("hourly", "recent"):
@@ -159,31 +128,36 @@ def test_replacement_retains_daily_history_and_publishes_recovery_boundary(snaps
         config["source_root"] / "history/detail/2026-11-26.json",
         {
             "kind": "live",
-            "schema_version": 1,
+            "schema_version": 2,
             "station_id": "canones",
             "date": "2026-11-26",
-            "deployment": current["deployment"],
-            "rows": [{"at": start, "rain_mm": 0}],
+            "generation_started_at": start,
+            "verified": False,
+            "rows": [rain_row(start, 0)],
         },
     )
-    objects["canones/history/detail/2026-08-01.json"] = b"{}"
-    objects["canones/history/detail/keep.json"] = b"{}"
+    objects["canones/v2/history/detail/2026-08-01.json"] = b"{}"
+    objects["canones/v2/history/detail/keep.json"] = b"{}"
     replacement_state = tmp_path / "replacement"
     publish(config, state_dir=replacement_state)
 
     after = json.loads(gzip.decompress(objects[daily_key]))
     assert after["record_started_at"] == "2026-11-24T20:00:00Z"
     assert after["rows"] == [
-        {"at": "2026-11-24T07:00:00Z", "rain_mm": 2.5},
-        {"at": "2026-11-25T07:00:00Z", "rain_mm": None},
+        rain_row("2026-11-24T07:00:00Z", 2.5),
+        rain_row("2026-11-25T07:00:00Z", None),
     ]
-    assert json.loads((replacement_state / "recovery-boundary.json").read_text()) == {
-        "dataset_id": "replacement",
-        "previous_at": "2026-11-25T20:25:00Z",
-    }
-    assert "canones/history/detail/2026-11-26.json" in objects
-    assert "canones/history/detail/2026-08-01.json" in objects
-    assert "canones/history/detail/keep.json" in objects
+    boundary = replacement_state / "recovery-boundary.json"
+    if interrupted:
+        assert not boundary.exists()
+    else:
+        assert json.loads(boundary.read_text()) == {
+            "generation_started_at": start,
+            "previous_at": "2026-11-25T20:25:00Z",
+        }
+    assert "canones/v2/history/detail/2026-11-26.json" in objects
+    assert "canones/v2/history/detail/2026-08-01.json" in objects
+    assert "canones/v2/history/detail/keep.json" in objects
     uploads.clear()
     with pytest.raises(ValueError, match="newer than the local feed"):
         publish(old_config, state_dir=state_dir)

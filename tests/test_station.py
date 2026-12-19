@@ -16,26 +16,16 @@ from canones_weather.site import build_site, check_pages_history
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
+def test_station_pages_waits_for_history_from_current_dataset(monkeypatch, feed):
     monkeypatch.setenv("CF_PAGES", "1")
     monkeypatch.setenv("CF_PAGES_BRANCH", "main")
-    live = {
-        "kind": "live",
-        "schema_version": 1,
-        "deployment": {"phase": "pilot", "dataset_id": "pilot-check", "notice": "Pilot"},
-    }
-    timestamp = "2026-11-25T20:25:00Z"
-    payloads = {
-        "current.json": {**live, "station": {"id": "canones"}, "observed_at": timestamp, "outdoor": {"verified": False}}
-    }
-    history = {**live, "station_id": "canones", "through": timestamp, "record_started_at": timestamp, "rows": []}
-    payloads.update({f"history/{cadence}.json": {**history, "cadence": cadence} for cadence in ("recent", "hourly")})
+    daily = feed.pop("history/daily.json")
 
     def fetch(request, *, timeout):
-        name = request.full_url.split("/canones/", 1)[1]
-        if name not in payloads:
+        name = request.full_url.split("/canones/v2/", 1)[1]
+        if name not in feed:
             raise FileNotFoundError(name)
-        body = json.dumps(payloads[name]).encode()
+        body = json.dumps(feed[name]).encode()
         if name == "history/daily.json":
             assert request.get_header("Accept-encoding") == "gzip"
             body = gzip.compress(body)
@@ -47,11 +37,10 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch):
     monkeypatch.setenv("CF_PAGES_URL", "https://build.canones-weather.pages.dev")
     with pytest.raises(SystemExit, match=r"history/daily\.json"):
         check_pages_history(ROOT)
-    daily = {**history, "cadence": "daily"}
-    payloads["history/daily.json"] = {**daily, "deployment": {"dataset_id": "different"}}
+    feed["history/daily.json"] = {**daily, "generation_started_at": "2026-11-26T00:00:00Z"}
     with pytest.raises(SystemExit, match="does not match.*dataset"):
         check_pages_history(ROOT)
-    payloads["history/daily.json"] = daily
+    feed["history/daily.json"] = daily
     check_pages_history(ROOT)
 
 
@@ -104,9 +93,10 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(
     assert current == before_current
     assert [(public / path).read_bytes() for path in history_files] == before_history
     assert [obj["Key"] for obj in uploads] == [
-        f"canones/{path}" for path in ["history/detail/2026-11-14.json", *history_files, "current.json", "current.json"]
+        f"canones/v2/{path}"
+        for path in ["history/detail/2026-11-14.json", *history_files, "current.json", "current.json"]
     ]
-    assert json.loads(uploads[-1]["Body"]) == {**current, "record_started_at": current["generation_started_at"]}
+    assert json.loads(uploads[-1]["Body"]) == current
 
     sample = json.loads((site / "canones/data/sample/current.json").read_text())
     before_sample["station"]["name"] = name

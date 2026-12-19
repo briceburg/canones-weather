@@ -5,13 +5,13 @@
     "prod": {
       "hub": "https://weather.iceburg.net",
       "station": "https://canones.weather.iceburg.net",
-      "data": "https://data.weather.iceburg.net/canones/",
+      "data": "https://data.weather.iceburg.net/canones/v2/",
       "default_mode": "live"
     },
     "notprod": {
       "hub": "https://weather-notprod.iceburg.net",
       "station": "https://canones.weather-notprod.iceburg.net",
-      "data": "https://data.weather-notprod.iceburg.net/canones/",
+      "data": "https://data.weather-notprod.iceburg.net/canones/v2/",
       "reference_feed": "https://data.weather-notprod.iceburg.net/canones/reference/"
     }
   },

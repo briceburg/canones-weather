@@ -57,8 +57,8 @@ def compatible_history(previous, incoming):
     for key in ("schema_version", "kind", "station_id"):
         if previous[key] != incoming[key]:
             raise ValueError("Stored history does not match the incoming station feed")
-    if previous["deployment"]["phase"] != incoming["deployment"]["phase"]:
-        raise ValueError("Stored history belongs to a different observation phase")
+    if previous["verified"] is not incoming["verified"]:
+        raise ValueError("Stored history belongs to a different verification status")
 
 
 def measurement_fields(row):
@@ -186,7 +186,7 @@ def publish(config, *, state_dir):
     root = Path(config["source_root"])
     state_dir = Path(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
-    prefix = config["key_prefix"].strip("/")
+    prefix = f"{config['key_prefix'].strip('/')}/v{station.SCHEMA_VERSION}"
     bucket = config["bucket"]
     destination = [config["endpoint_url"], bucket, prefix]
     receipt = state_dir / (sha256(json.dumps(destination).encode()).hexdigest() + ".json")
@@ -195,9 +195,10 @@ def publish(config, *, state_dir):
         # The collector commits current last. Read it first, then reject newer data.
         current = json.loads((root / "current.json").read_bytes())
         histories = {name: json.loads((root / name).read_bytes()) for name in HISTORY_FILES.values()}
-        deployment = validate_live_feed({**histories, "current.json": current})
+        validate_live_feed({**histories, "current.json": current})
         observed_at = instant(current["observed_at"])
-        first = instant(current.get("generation_started_at", histories[HISTORY_FILES["daily"]]["record_started_at"]))
+        generation = current["generation_started_at"]
+        first = instant(generation)
         detail_prefix = "history/detail/"
         cutoff = (
             observed_at.astimezone(timezone.utc).date() - timedelta(days=station.HISTORY_RETENTION_DAYS)
@@ -219,10 +220,12 @@ def publish(config, *, state_dir):
             if receipts.get(name) == digest:
                 continue
             data = json.loads(body)
-            if data["deployment"] != deployment:
+            if data["generation_started_at"] != generation:
                 continue
+            station.validate_rows(data["rows"])
             if (
-                data["schema_version"] != 1
+                data["schema_version"] != station.SCHEMA_VERSION
+                or data["verified"] is not current["verified"]
                 or data["kind"] != "live"
                 or data["station_id"] != current["station"]["id"]
                 or data["date"] != path.stem
@@ -237,28 +240,28 @@ def publish(config, *, state_dir):
         if previous_current:
             if previous_current["station"]["id"] != current["station"]["id"]:
                 raise ValueError("Stored observations belong to a different station")
-            if previous_current["deployment"]["phase"] != deployment["phase"]:
-                raise ValueError("Stored observations belong to a different observation phase")
-            if instant(previous_current["observed_at"]) > observed_at:
-                raise ValueError("Stored observations are newer than the local feed")
-        boundary_file = state_dir / "recovery-boundary.json"
-        if previous_current and previous_current["deployment"]["dataset_id"] != deployment["dataset_id"]:
+            if (
+                previous_current["schema_version"] != station.SCHEMA_VERSION
+                or previous_current["verified"] is not current["verified"]
+            ):
+                raise ValueError("Stored observations belong to a different verification status")
             previous_at = previous_current["observed_at"]
-            if instant(previous_at) < first:
+            if instant(previous_at) > observed_at:
+                raise ValueError("Stored observations are newer than the local feed")
+            if previous_current["generation_started_at"] != generation and instant(previous_at) < first:
                 write_json(
-                    boundary_file,
-                    {"dataset_id": deployment["dataset_id"], "previous_at": previous_at},
+                    state_dir / "recovery-boundary.json",
+                    {"generation_started_at": generation, "previous_at": previous_at},
                     if_changed=True,
                 )
-        local_start = histories[HISTORY_FILES["daily"]]["record_started_at"]
-        archive_start = previous_current and previous_current.get("record_started_at")
-        if archive_start is None:
-            old_daily, _ = read_object(client, bucket, f"{prefix}/{HISTORY_FILES['daily']}")
-            if old_daily:
-                compatible_history(old_daily, histories[HISTORY_FILES["daily"]])
-                archive_start = old_daily["record_started_at"]
-        archive_start = min(archive_start or local_start, local_start, key=instant)
-        current["record_started_at"] = archive_start
+        # An interrupted upload can leave durable history without current.json.
+        prior = previous_current
+        if prior is None:
+            daily = HISTORY_FILES["daily"]
+            prior, _ = read_object(client, bucket, f"{prefix}/{daily}")
+            compatible_history(prior, histories[daily])
+        if prior:
+            current["record_started_at"] = min(current["record_started_at"], prior["record_started_at"], key=instant)
 
         uploaded = expired = 0
 
@@ -274,14 +277,13 @@ def publish(config, *, state_dir):
                 Body=body,
                 ContentType="application/json",
                 CacheControl="public, max-age=60",
-                Metadata={"deployment-phase": deployment["phase"], "dataset-id": deployment["dataset_id"]},
                 **condition,
             )
             uploaded += 1
-            log.debug("Published %s for dataset %s", name, deployment["dataset_id"])
+            log.debug("Published %s for dataset %s", name, generation)
 
-        for name, data in histories.items():
-            data["record_started_at"] = archive_start
+        for data in histories.values():
+            data["record_started_at"] = current["record_started_at"]
         history_objects = {
             name: (data, sha256(json.dumps(data, sort_keys=True).encode()).hexdigest())
             for name, data in histories.items()
@@ -292,6 +294,8 @@ def publish(config, *, state_dir):
             previous, condition = read_object(client, bucket, f"{prefix}/{name}")
             merged = merge_detail(previous, data) if name in detail else merge_history(previous, data, first)
             if merged != previous:
+                if previous and not merged.get("expired"):
+                    station.validate_rows(merged["rows"], summary=data.get("cadence") in ("daily", "hourly"))
                 put(name, merged, condition)
             receipts[name] = digest
             write_json(receipt, receipts)
