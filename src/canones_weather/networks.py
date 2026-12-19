@@ -12,6 +12,7 @@ from canones_weather.station import ARCHIVE_INTERVAL as STEP
 
 SLOTS_PER_HOUR = 3600 // STEP
 WS90_REPORT_SECONDS = 8.8
+GUST_SECONDS = 600
 COMMON = ("outTemp", "outHumidity", "radiation")
 
 
@@ -37,24 +38,9 @@ class LiveArchive:
             return
         stamp = packet["dateTime"]
         # WeeWX collects more packets before it delivers the previous archive.
-        while self.wind and self.wind[0][0] <= stamp - self.wind_seconds - STEP:
+        while self.wind and self.wind[0][0] <= stamp - GUST_SECONDS - STEP:
             self.wind.popleft()
         self.wind.append((stamp, readings(packet, ("windSpeed", "windDir", "windGust"))))
-
-    def wind_window(self, end, seconds):
-        # Reject gaps long enough to miss a WS90 transmission. Repeated polls
-        # represent time at the reported value, not independent sensor readings.
-        last = end - seconds
-        if self.started > last:
-            return []
-        samples = []
-        for stamp, wind in self.wind:
-            if last < stamp <= end:
-                if stamp - last > WS90_REPORT_SECONDS:
-                    return []
-                samples.append(wind)
-                last = stamp
-        return samples if end - last <= WS90_REPORT_SECONDS else []
 
     def new_archive_record(self, event):
         if getattr(event, "origin", None) != "software":
@@ -92,24 +78,37 @@ class LiveArchive:
 
 
 class Wunderground(LiveArchive, weewx.restx.StdWunderground):
-    wind_seconds = WS90_REPORT_SECONDS
-
     def observations(self, record):
         data = readings(record, COMMON + ("barometer", "dewpoint", "UV", "windGust"))
-        recent = self.wind_window(record["dateTime"], self.wind_seconds)
-        if recent and "windSpeed" in recent[-1]:
-            data.update(readings(recent[-1], ("windSpeed", "windDir")))
+        end = record["dateTime"]
+        for stamp, wind in reversed(self.wind):
+            if stamp <= end:
+                if end - stamp <= WS90_REPORT_SECONDS and "windSpeed" in wind:
+                    data.update(readings(wind, ("windSpeed", "windDir")))
+                break
         return data
 
 
 class CWOP(LiveArchive, weewx.restx.StdCWOP):
-    wind_seconds = 600
+    def wind_window(self, end, seconds, field):
+        # Reject gaps long enough to miss a WS90 transmission. Repeated polls
+        # represent time at the reported value, not independent sensor readings.
+        last = end - seconds
+        if self.started > last:
+            return []
+        samples = []
+        for stamp, wind in self.wind:
+            if last < stamp <= end:
+                if field not in wind or stamp - last > WS90_REPORT_SECONDS:
+                    return []
+                samples.append(wind)
+                last = stamp
+        return samples if end - last <= WS90_REPORT_SECONDS else []
 
     def observations(self, record):
         data = readings(record, COMMON + ("altimeter",))
         end = record["dateTime"]
-        winds = self.wind_window(end, 120)
-        if winds and all("windSpeed" in wind for wind in winds):
+        if winds := self.wind_window(end, 120, "windSpeed"):
             mean = weewx.accum.VecStats()
             for wind in winds:
                 mean.addSum((wind["windSpeed"], wind.get("windDir")))
@@ -117,7 +116,6 @@ class CWOP(LiveArchive, weewx.restx.StdCWOP):
             # Report north as 360. Calm or cancelling vectors have no bearing.
             if mean.dirsumtime == mean.count and mean.vec_avg > 1e-9:
                 data["windDir"] = round(mean.vec_dir) or 360
-        gusts = self.wind_window(end, self.wind_seconds)
-        if gusts and all("windGust" in wind for wind in gusts):
+        if gusts := self.wind_window(end, GUST_SECONDS, "windGust"):
             data["windGust"] = max(wind["windGust"] for wind in gusts)
         return data
