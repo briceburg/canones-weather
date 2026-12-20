@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Read the public station feed without collector or publisher credentials."""
+"""Check the public station feed or Weather Underground's latest report."""
 
 import argparse
 import json
 import math
+import os
 import sys
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 from pathlib import Path
 from time import sleep
+from urllib.parse import urlencode
+from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,13 +54,34 @@ def audit(rows):
         print("::warning::Temperature changed by more than 10 °C in one interval")
 
 
-def check(config, daily):
-    feed = public_feed(config["environments"]["prod"]["data"])
-    current = feed["current.json"]
-    observed = instant(current["observed_at"]).astimezone(timezone.utc)
+def fresh_time(timestamp, config):
+    observed = instant(timestamp).astimezone(timezone.utc)
     age = datetime.now(timezone.utc) - observed
     if not -STEP <= age <= timedelta(minutes=config["stale_after_minutes"]):
         raise ValueError(f"Stale or future observation at {observed}")
+    return observed
+
+
+def check_wu(config):
+    station = os.environ["WEATHER_WU_ID"]
+    query = urlencode(dict(stationId=station, apiKey=os.environ["WEATHER_WU_API_KEY"], format="json", units="m"))
+    try:
+        with urlopen(f"https://api.weather.com/v2/pws/observations/current?{query}", timeout=10) as response:
+            (report,) = json.load(response)["observations"]
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
+        # The request URL contains the API key.
+        raise ValueError(f"WU observation unavailable ({getattr(error, 'code', type(error).__name__)})") from None
+    if report["stationID"] != station:
+        raise ValueError("Unexpected WU station")
+    print(f"Weather Underground received {station} observation for {fresh_time(report['obsTimeUtc'], config)}")
+    if report.get("qcStatus") == 0:
+        print("::warning::Weather Underground flagged this observation for review")
+
+
+def check(config, daily):
+    feed = public_feed(config["environments"]["prod"]["data"])
+    current = feed["current.json"]
+    observed = fresh_time(current["observed_at"], config)
     local = observed.astimezone(ZONE)
     for cadence, boundary in (
         ("hourly", observed.replace(minute=0, second=0, microsecond=0)),
@@ -89,13 +114,18 @@ def check(config, daily):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--daily", action="store_true", help="also review the last day of measurements")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--daily", action="store_true", help="also review the last day of measurements")
+    mode.add_argument("--wu", action="store_true", help="check Weather Underground receipt only")
     args = parser.parse_args()
     config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
     # Retry once across an upload or a transient HTTP failure.
     for attempt in range(2):
         try:
-            check(config, args.daily)
+            if args.wu:
+                check_wu(config)
+            else:
+                check(config, args.daily)
             break
         except (OSError, ValueError, TypeError, KeyError) as error:
             if attempt:
