@@ -11,10 +11,12 @@
 | Ground elevation | [USGS estimate](https://epqs.nationalmap.gov/v1/json?x=-106.445310&y=36.149844&units=Meters&wkid=4326) of 2,147.07 m (7,044 ft) |
 | GW3000 barometer | Approximately level with the WS90, about 7,061 ft (2,152 m) above sea level |
 | Collector host | Raspberry Pi shared with radio-pad |
+| Weather Underground | [Secco Spring · KNMCAONE4](https://www.wunderground.com/dashboard/pws/KNMCAONE4) |
 
-Report wind at the measured height without correction. WeeWX adds the
-barometer’s estimated 17 ft offset to ground elevation for pressure calculations.
-Steep terrain makes the ground estimate sensitive to GPS position.
+Report wind at the measured height without correction. Steep terrain makes
+ground estimates sensitive to GPS position. Weather Underground lists 7,077 ft
+from its map pin. WeeWX uses ground elevation plus the barometer’s 17 ft
+offset to calculate sea-level pressure.
 
 ## Collection requirements
 
