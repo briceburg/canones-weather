@@ -5,19 +5,18 @@ networks. Both upload services are disabled by default.
 
 ## Station health
 
-[Station health](../.github/workflows/station-health.yml) runs `bin/check-station`
-hourly. The hourly reference schedule also calls this read-only check at a
-different minute. Both depend on GitHub. For independent monitoring, run
-`bin/check-station` externally and alert on a nonzero exit.
+[Station health](../.github/workflows/station-health.yml) and hourly reference
+refreshes schedule these checks. GitHub can delay or skip runs. For independent
+monitoring, run them externally and alert on a nonzero exit. Both retry once
+and fail on observations older than 15 minutes.
 
-The check retries once before failing on observations older than 15 minutes,
-inconsistent feeds, missing primary readings or timestamp gaps in the past day.
-Daily and manual runs add `--daily` for measurement warnings and run
-`node bin/check-dashboard.mjs` in Chrome. The browser checks fresh local readings,
-then selects Valles Caldera and Santa Fe airport. It checks coverage dates and
-visible readings for each selected station in the 7-day and 30-day views.
-Warnings flag readings for review without modifying them. A passing check does
-not verify sensor placement, calibration or provenance for network uploads.
+- `bin/check-station` checks public feed consistency, primary readings and 24-hour
+  coverage. Daily and manual runs add `--daily` for measurement warnings and
+  `node bin/check-dashboard.mjs` for live charts and reference comparisons.
+- `bin/check-station --wu` checks [WU receipt](https://developer.weather.com/docs/openapi/pws-current-observations-2-0)
+  and warns on a quality flag. Set the Actions variable `WEATHER_WU_ID` to enable it
+  and store the [read API key](https://support.weather.com/s/article/How-to-Get-a-Copy-of-Your-Personal-Weather-Station-PWS-Data)
+  as the secret `WEATHER_WU_API_KEY`. Keep the upload key out of Actions.
 
 ## Weather networks
 

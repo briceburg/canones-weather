@@ -6,6 +6,9 @@ on:
     - cron: '7 13 * * *'
   workflow_dispatch:
   workflow_call:
+    secrets:
+      WEATHER_WU_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -31,3 +34,9 @@ jobs:
         env:
           CHROME_BIN: google-chrome
         run: node bin/check-dashboard.mjs
+      - name: Check Weather Underground receipt
+        if: "!cancelled() && vars.WEATHER_WU_ID != ''"
+        env:
+          WEATHER_WU_ID: ${{ vars.WEATHER_WU_ID }}
+          WEATHER_WU_API_KEY: ${{ secrets.WEATHER_WU_API_KEY }}
+        run: bin/check-station --wu

@@ -20,6 +20,8 @@ jobs:
   station:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/station-health.yml
+    secrets:
+      WEATHER_WU_API_KEY: ${{ secrets.WEATHER_WU_API_KEY }}
 
   watchdog:
     runs-on: ubuntu-latest
