@@ -45,10 +45,9 @@ for pressure calculations. `anemometer_height_m` records wind exposure separatel
 | `/var/lib/canones-weather/pilot/archive/weewx.sdb` | Archive and daily summaries |
 | `/var/lib/canones-weather/pilot/public/` | `current.json` and `history/{recent,hourly,daily}.json` |
 
-Keep unverified history separate from verified observations. Earlier readings
-may include garage WN32 temperature and humidity. The driver maps the WN31 on
-channel 1 to `extraTemp1`. Keep [network uploads](../../docs/publishing.md#weather-networks)
-disabled until commissioning is complete.
+The [garage WN31](../../docs/station.md#sensor-mapping) maps to `extraTemp1`.
+[Network uploads](../../docs/publishing.md#weather-networks) use live intervals
+after commissioning and exclude historical observations.
 
 The [driver](https://github.com/weewx-contrib/weewx-ecowitt_local_http) is pinned
 by commit and SHA-256. Rain uses the WS90 piezo year-counter delta, and solar
