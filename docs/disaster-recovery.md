@@ -17,54 +17,39 @@ flowchart TD
 
 ## Public history
 
-Follow the [data contract](data.md#retained-five-minute-observations) for detail
-retention. Retry failed R2 writes and use conditional writes to merge or retire
-detail. Preserve completed daily summaries indefinitely. They can include extrema
-between archive records that a replacement Pi's partial day would lose.
-
-The publisher stores history and detail as gzip-encoded JSON and reads both
-plain and gzip objects. To disable compression during a rollback, keep gzip
-read support in the publisher and Pages validator.
+The publisher uses conditional writes to merge and retire [detail files](data.md#retained-five-minute-observations).
+Keep completed daily summaries indefinitely. A replacement Pi can lose earlier
+extremes on its first day. During rollback, keep gzip support in both the
+publisher and the Pages validator so they can read existing history.
 
 ## What happens during an outage
 
-| Outage | While it's down | When it returns |
+| Outage | What survives | Recovery |
 | --- | --- | --- |
-| Pi or WeeWX | The powered GW3000 keeps logging while it receives sensor data. The dashboard shows the last published observation and its age. | Resume collection, recover eligible SD samples, and publish them. A replacement uses R2 to preserve old history and find the gap before its first record. |
-| GW3000 | WeeWX and the SD card have no new gateway observations. If only the card fails, WeeWX can still collect. | Resume collection and leave gaps for intervals with no surviving samples. |
-| WAN | WeeWX and the SD card continue while the LAN works. Public feeds stop advancing. | Publish the buffered observations to R2. When weather-network uploads are enabled, they resume with live verified observations. |
-| LAN or local DNS | WeeWX misses polls if it loses access to the gateway. A powered gateway with sensor reception keeps logging to SD. | Restore connectivity and let the same SD recovery job fill eligible gaps. |
+| Pi, WeeWX or LAN | A powered GW3000 with sensor reception keeps logging to SD. The dashboard shows the last reading and its age. | Restore collection and connectivity. SD recovery fills eligible gaps before the next export. |
+| GW3000 | Neither WeeWX nor SD receives samples. If only the card fails, WeeWX keeps collecting. | Leave intervals without surviving samples empty. |
+| WAN | WeeWX and SD keep collecting locally. | The publisher retries buffered history. Weather networks resume with verified live readings. |
 
 ## Find gaps before downloading SD logs
 
-```mermaid
-flowchart TD
-    Timer["Recovery timer · every 15 minutes"] --> Scan{"Any gaps due for a retry?<br/>Check 90 days of five-minute intervals"}
-    Prior["Replacement Pi reads R2 current.json<br/>Publisher saves recovery-boundary.json"] -.->|Start after the last public reading| Scan
-    Scan -->|No| Done["Skip gateway requests"]
-    Scan -->|Yes| Fetch["Pi downloads only the affected months"]
-    SD["GW3000 logs to SD every five minutes<br/>YYYYMMA.csv and YYYYMMAllsensors_A.csv"] -->|Monthly CSVs| Fetch
-    Fetch --> Match["Match sample times within two minutes<br/>Pair garage readings by original logging minute"]
-    Match --> Fill["Insert gaps into SQLite and preserve live rows<br/>Next export and publish carry the recovered dates"]
-```
+Every 15 minutes the Pi checks up to 90 days of closed five-minute UTC intervals
+in SQLite. It skips the gateway when there are no gaps. On a replacement Pi,
+the publisher saves `recovery-boundary.json` only after reading R2 `current.json`
+successfully. Recovery includes the gap between that reading and the first local row.
 
-Compare UTC interval ends over at most 25,920 slots, allowing time for the latest
-collector write. For a replacement, exclude both the last durable R2 interval
-and the first new local interval. A failed R2 read cannot establish a boundary.
+If a successful scan finds no eligible rows and every gap is at least an hour old,
+the Pi skips downloads for those same gaps until the next UTC day. Changed gaps
+and failures retry on the next run. A [dry run](../deploy/raspberry-pi/README.md#recover-missing-observations)
+checks gaps immediately without changing the schedule.
 
-After a successful scan finds no eligible rows and all gaps are at least an
-hour old, the timer skips downloads for those same gaps until the next UTC day.
-Changed gaps and failed downloads retry on the next run. `--dry-run` always
-checks outstanding gaps without changing the retry schedule.
+Recovery checks [SD logs](station.md#gateway-sd-logging) for affected months
+(including adjacent months within two minutes of a boundary) against cached copies.
+Local and epoch times must agree. Samples must fall within two minutes of an
+interval end. Garage readings must share the original logging minute. Live rows
+always win and ambiguous gaps stay empty. Keep WeeWX startup catch-up disabled.
 
-Recovery includes adjacent months near midnight, checks CSVs against cached
-copies and requires local and epoch timestamps to agree. Keep WeeWX startup
-catch-up disabled.
-
-Live rows win even with missing fields. Preserve [SD provenance](station.md#gateway-sd-logging)
-and leave ambiguous intervals empty. The [Pi preview](../deploy/raspberry-pi/README.md#recover-missing-observations)
-reports `sd_rows_by_off_grid_minute` for primary logs in affected months.
-Key `1` counts samples one minute past a five-minute boundary.
+In the preview, `sd_rows_by_off_grid_minute` counts primary samples by minute
+offset from a five-minute boundary. Key `1` means one minute past the boundary.
 
 ## Replay a saved SD capture
 

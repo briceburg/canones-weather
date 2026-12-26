@@ -261,7 +261,6 @@ def run(config, *, dry_run=False):
                 first = min(first, int(instant(boundary["previous_at"]).timestamp()))
         now = time.time()
         missing = missing_intervals(manager.genSql, first, manager.last_timestamp, now)
-        # Only a clean scan with no candidates can defer the same old gaps until tomorrow UTC.
         receipt = cache / "checked-gaps"
         digest = None
         if missing and not dry_run and max(missing) <= now - 3600:
@@ -293,11 +292,10 @@ def sd_inventory(read_file):
     info = json.loads(read_file("get_sdmmc_info"))
     if info.get("sd_status") != "normal" or int(info["info"]["Interval"]) != ARCHIVE_INTERVAL // 60:
         raise ValueError("A healthy SD card with five-minute logging is required")
-    return [
-        item["name"]
-        for item in info.get("file_list", [])
-        if item.get("type") == "file" and FILE_NAME.fullmatch(item.get("name", ""))
-    ]
+    files = info.get("file_list")
+    if not isinstance(files, list):
+        raise ValueError("Missing or invalid gateway SD file list")
+    return [item["name"] for item in files if item["type"] == "file" and FILE_NAME.fullmatch(item["name"])]
 
 
 def read_candidates(read_file, missing, zone, *, cache=None):
