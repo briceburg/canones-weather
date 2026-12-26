@@ -39,7 +39,7 @@ read support in the publisher and Pages validator.
 
 ```mermaid
 flowchart TD
-    Timer["Recovery timer · every 15 minutes"] --> Scan{"Missing closed five-minute slots?<br/>Check 90 days of indexed SQLite timestamps"}
+    Timer["Recovery timer · every 15 minutes"] --> Scan{"Any gaps due for a retry?<br/>Check 90 days of five-minute intervals"}
     Prior["Replacement Pi reads R2 current.json<br/>Publisher saves recovery-boundary.json"] -.->|Start after the last public reading| Scan
     Scan -->|No| Done["Skip gateway requests"]
     Scan -->|Yes| Fetch["Pi downloads only the affected months"]
@@ -52,9 +52,14 @@ Compare UTC interval ends over at most 25,920 slots, allowing time for the lates
 collector write. For a replacement, exclude both the last durable R2 interval
 and the first new local interval. A failed R2 read cannot establish a boundary.
 
-Include adjacent months when samples can align across midnight. Limit downloads
-and retry failures per month. Validate against cached copies and require local
-and epoch timestamps to agree. Keep WeeWX startup catch-up disabled.
+After a successful scan finds no eligible rows and all gaps are at least an
+hour old, the timer skips downloads for those same gaps until the next UTC day.
+Changed gaps and failed downloads retry on the next run. `--dry-run` always
+checks outstanding gaps without changing the retry schedule.
+
+Recovery includes adjacent months near midnight, checks CSVs against cached
+copies and requires local and epoch timestamps to agree. Keep WeeWX startup
+catch-up disabled.
 
 Live rows win even with missing fields. Preserve [SD provenance](station.md#gateway-sd-logging)
 and leave ambiguous intervals empty. The [Pi preview](../deploy/raspberry-pi/README.md#recover-missing-observations)
