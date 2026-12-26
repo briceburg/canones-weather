@@ -40,3 +40,8 @@ jobs:
           WEATHER_WU_ID: ${{ vars.WEATHER_WU_ID }}
           WEATHER_WU_API_KEY: ${{ secrets.WEATHER_WU_API_KEY }}
         run: bin/check-station --wu
+      - name: Check CWOP receipt at FindU
+        if: "!cancelled() && vars.WEATHER_CWOP_ID != ''"
+        env:
+          WEATHER_CWOP_ID: ${{ vars.WEATHER_CWOP_ID }}
+        run: bin/check-station --cwop
