@@ -6,17 +6,9 @@ and exports local dashboard JSON after each archive record.
 
 ## Configure and deploy
 
-With Ansible installed, set these values in the ignored `.env`:
-
-- `WEATHER_PI_SSH`: the administrator's SSH target, in `user@host` form.
-- `WEATHER_GATEWAY_URL`: the gateway HTTP origin. The pinned driver uses HTTP.
-
-Prefer local DNS names for the gateway origin and SSH target. After router or
-DHCP changes, verify DNS and gateway access from the Pi, then redeploy with the
-updated local configuration. Correct reservations and DNS do not update an old
-numeric address already installed in the collector configuration.
-
-From repository root:
+Install Ansible and set `WEATHER_PI_SSH` (`user@host`) and `WEATHER_GATEWAY_URL`
+(HTTP origin) in the private `.env`. Prefer local DNS names. Run the following
+commands from the repository root.
 
 ```sh
 set -a
@@ -27,16 +19,12 @@ bin/pi deploy
 bin/pi status
 ```
 
-Preflight reads host facts and gateway data. Deployment needs passwordless sudo
-and an installed `/usr/local/bin/uv`. It creates the `canones-weather` service
-account, syncs the locked `station` dependency group, and enables
-`canones-weather-pilot.service`. It checks that radio-pad's service state, main
-PID, and activation time are unchanged.
+Preflight checks the host and gateway. Deployment requires passwordless sudo and
+`/usr/local/bin/uv`. It syncs the locked `station` environment, enables
+`canones-weather-pilot.service` and verifies radio-pad's state and process are unchanged.
 
-After editing [station metadata](../../src/canones_weather/station.json),
-rebuild the sites and run `bin/pi deploy`. See [station requirements](../../docs/station.md)
-for sensor verification. WeeWX adds `barometer_height_m` to ground elevation
-for pressure calculations. `anemometer_height_m` records wind exposure separately.
+Redeploy after gateway address changes. For edits to [station.json](../../src/canones_weather/station.json),
+rebuild the sites and run `bin/pi deploy` unless [only the publishing interval](#publish-to-r2) changed.
 
 | Path | Contents |
 | --- | --- |
@@ -56,23 +44,17 @@ to lux. The collector reverses the 126.7 conversion to restore W/m².
 
 ## Recover missing observations
 
-`bin/pi deploy` enables the fifteen-minute recovery timer by default. To deploy with
-scheduled recovery disabled, pass
-`-e '{"weather_sd_recovery": false}'` to `bin/pi deploy`. The collector runs
-independently of the timer.
-
-To preview recovery on the Pi, run:
+`bin/pi deploy` enables [SD recovery](../../docs/disaster-recovery.md#find-gaps-before-downloading-sd-logs)
+every 15 minutes. Pass `-e '{"weather_sd_recovery": false}'` to disable the timer.
+Preview recovery on the Pi without inserting rows.
 
 ```sh
 sudo -u canones-weather /opt/canones-weather/.venv/bin/python \
   -m canones_weather.recover /var/lib/canones-weather/pilot/weewx.conf --dry-run
 ```
 
-The preview saves validated CSVs in the private `recovery/` directory and prints
-a JSON summary even with no candidates. Check timer insertions and download
-failures with `journalctl -u canones-weather-recover.service`. See the
-[recovery runbook](../../docs/disaster-recovery.md#replay-a-saved-sd-capture)
-for timing diagnostics and offline replay.
+The preview caches validated CSVs under `recovery/` and prints a JSON summary.
+Check insertions and failures with `journalctl -u canones-weather-recover.service`.
 
 ## Preview a station snapshot
 
@@ -118,23 +100,18 @@ Pi, see [outage recovery](../../docs/disaster-recovery.md).
 ## Publish to R2
 
 Set `publish_interval_minutes` in [station.json](../../src/canones_weather/station.json)
-to 5, 10, 15, 20, 30 or 60. At 15 minutes each update normally adds three
-five-minute observations to history. The dashboard flags data older than 25 minutes.
-Gateway polling, local archiving, WU and CWOP keep their own schedules.
-For an interval-only change, rebuild the sites and run `bin/pi publish` to
-update the timer without restarting the collector.
+to 5, 10, 15, 20, 30 or 60. For interval-only changes, rebuild the sites and run
+`bin/pi publish`. The collector and weather-network schedules stay unchanged.
 
-Create an R2 Object Read & Write credential restricted to `canones-weather`.
-Save these settings in `tmp/r2-publisher.env` with mode `0600`; `tmp/` is
-ignored by Git:
+For initial setup, save an R2 Object Read & Write key restricted to `canones-weather`
+in `tmp/r2-publisher.env` (mode `0600`). Keep the infrastructure token off the Pi.
 
 ```sh
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-Save the OpenTofu destination output to the separate, non-secret settings file
-and deploy the publisher:
+Export the non-secret destination and install the collector and publisher.
 
 ```sh
 tofu -chdir=opentofu/environments/prod output -json publisher > tmp/publisher.json
@@ -142,20 +119,11 @@ bin/pi deploy
 bin/pi publish
 ```
 
-`bin/pi deploy` updates the unit for an already installed publisher. The
-production station site build checks that the public feed has all three history
-files for the current dataset. If the build is held, verify the Pi has published
-the new layout and retry the station deployment in Pages.
+The publisher reads root-only credentials from `/etc/canones-weather/r2.env` and
+writes to `canones/v2/`. Clearing receipts in `/var/lib/canones-weather-publisher/`
+forces an R2 recheck. If Pages blocks a build, check the [feed watermarks](../../docs/data.md#serving-and-freshness)
+and `journalctl -u canones-weather-publish.service`.
 
-The isolated publisher receives root-only credentials from
-`/etc/canones-weather/r2.env`. Keep the infrastructure token on the deployment host.
-The publisher writes station snapshots under `canones/v2/`. It rejects samples
-and mismatched generations and keeps verified and unverified archives separate.
-Clearing receipts in `/var/lib/canones-weather-publisher/` forces an R2 recheck.
-Compare [feed watermarks](../../docs/data.md#serving-and-freshness) with the
-latest archive record and collector logs.
-
-Inspect publishing with `systemctl status canones-weather-publish.timer` and
-`journalctl -u canones-weather-publish.service` on the Pi. Stop public updates with
-`sudo systemctl disable --now canones-weather-publish.timer`; local collection
-continues independently.
+Check the schedule with `systemctl status canones-weather-publish.timer`.
+To stop R2 updates while collection continues, run
+`sudo systemctl disable --now canones-weather-publish.timer`.

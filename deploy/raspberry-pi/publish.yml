@@ -7,6 +7,7 @@
     - name: Validate publisher destination
       ansible.builtin.assert:
         that:
+          - weather_station.id == 'canones'
           - weather_publisher.bucket == 'canones-weather'
           - weather_publisher.endpoint_url is match('^https://[a-f0-9]+\.r2\.cloudflarestorage\.com$')
           - weather_publisher.key_prefix == weather_station.id ~ '/'

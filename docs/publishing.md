@@ -2,10 +2,9 @@
 
 ## Station health
 
-[Station health](../.github/workflows/station-health.yml) runs on its own schedule
-and during scheduled hourly reference refreshes. It uses the [dashboard freshness
-limit](data.md#serving-and-freshness) for R2 and 15 minutes for both weather
-networks. GitHub can delay or skip runs.
+[Station health](../.github/workflows/station-health.yml) and hourly reference
+refreshes check R2 against the [dashboard freshness limit](data.md#serving-and-freshness)
+and both networks against 15 minutes. GitHub can delay or skip runs.
 
 - `bin/check-station` checks the [public feed](data.md) and 24-hour coverage.
   Daily and manual runs add `--daily` for measurement warnings and

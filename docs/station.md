@@ -33,11 +33,9 @@ statistics summarize gateway readings and cannot recover every sensor sample.
 
 ## Satellite backhaul
 
-Secco Spring publishes every five minutes. Budget **64 kbit/s in each direction**.
-The Pi reads previous R2 objects before uploading changes. A [longer publishing
-interval](../deploy/raspberry-pi/README.md#publish-to-r2) reduces monthly traffic
-but barely changes the hourly peak. Allow extra time for initial uploads,
-local midnight and outage recovery.
+Budget **64 kbit/s each way** for R2 reads and writes. A [longer interval](../deploy/raspberry-pi/README.md#publish-to-r2)
+reduces monthly traffic but barely changes the hourly peak. Allow extra time
+at local midnight, on first upload and after outages.
 
 ## Sensor mapping
 

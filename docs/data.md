@@ -107,25 +107,18 @@ contain the complete SQLite database.
 
 ## Serving and freshness
 
-Serve JSON with `Content-Type: application/json` and public-read CORS. The
-publisher writes changed history files before `current.json` on the
-[station schedule](../deploy/raspberry-pi/README.md#publish-to-r2). Recent
-history and the current observation share a watermark. Hourly and daily snapshots have independent
-watermarks, and a recovery can change either file without advancing its
-watermark. The dashboard revalidates the current observation and active chart
-feed separately and keeps the last validated data for each. A reload revalidates
-the displayed files and can pick up published gap repairs.
+Serve JSON as `application/json` with public-read CORS. On the [station schedule](../deploy/raspberry-pi/README.md#publish-to-r2),
+the publisher writes history before `current.json`. Recent history shares the
+current timestamp. Hourly and daily watermarks advance independently. Recovery
+can repair either file without advancing its watermark.
 
-[Site configuration](../site/README.md) selects feeds by hostname and supports
-sample/live modes plus local Pi snapshots. Production defaults to live data;
-local previews default to samples. Current and history feeds must match the
-selected mode. Live mode rejects sample envelopes and never silently substitutes
-sample data. The dashboard labels observations older than the publishing
-interval plus ten minutes as last-known data. Future timestamps are flagged.
-If a refresh fails, the previous observation retains its original timestamp.
+The dashboard revalidates current and chart data separately. A failed refresh
+preserves the last validated data and timestamp. Readings become last-known
+after the publishing interval plus ten minutes. Future timestamps are flagged.
 
-Dated detail can span collector generations within the same station and
-verification status. Keep verified and unverified archives separate.
+[Site configuration](../site/README.md) selects live, sample or local snapshot
+feeds. Live mode rejects samples. Detail may span collector generations only
+within the same station and verification status.
 
 ## Seasonal comparisons
 

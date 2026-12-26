@@ -16,16 +16,6 @@ from canones_weather.site import build_site, check_pages_history
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_slower_publishing_keeps_five_minute_chart_resolution(tmp_path, monkeypatch):
-    settings = station.load_station() | {"publish_interval_minutes": 15}
-    monkeypatch.setattr(station, "METADATA_PATH", tmp_path / "station.json")
-    station.METADATA_PATH.write_text(json.dumps(settings))
-    build_site(ROOT, tmp_path / "site")
-    config = json.loads((tmp_path / "site/canones/assets/site-config.json").read_bytes())
-    assert config["stale_after_minutes"] == 25
-    assert config["history"]["interval_seconds"] == 300
-
-
 def test_station_pages_waits_for_history_from_current_dataset(monkeypatch, feed):
     monkeypatch.setenv("CF_PAGES", "1")
     monkeypatch.setenv("CF_PAGES_BRANCH", "main")
@@ -54,7 +44,7 @@ def test_station_pages_waits_for_history_from_current_dataset(monkeypatch, feed)
     check_pages_history(ROOT)
 
 
-def test_rename_updates_presentation_without_changing_observations_or_identity(
+def test_name_and_publish_interval_preserve_observations_and_station_identity(
     tmp_path, monkeypatch, object_store, database, open_archive
 ):
     metadata = station.load_station()
@@ -90,7 +80,7 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(
 
         # Markup and template-like text must remain literal display text.
         name = 'Spring & "Ridge" </script> {{ station.timezone }}'
-        metadata["name"] = name
+        metadata.update(name=name, publish_interval_minutes=15)
         metadata_path.write_text(json.dumps(metadata))
         export(manager, record, public)
         build_site(ROOT, site)
@@ -126,6 +116,8 @@ def test_rename_updates_presentation_without_changing_observations_or_identity(
         assert config["station"] == current["station"] == {key: metadata[key] for key in ("id", "name", "timezone")}
         before_config = before_configs[route]
         before_config["station"]["name"] = name
+        before_config["stale_after_minutes"] = 25
+        assert config["history"]["interval_seconds"] == 300
         assert config == before_config
 
     page = (site / "canones/index.html").read_text()

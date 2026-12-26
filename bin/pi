@@ -66,12 +66,13 @@ import json, os, sys
 from pathlib import Path
 from canones_weather.station import ARCHIVE_INTERVAL, load_station
 action = sys.argv[2]
+values = {} if action == 'preflight' else {'weather_station': load_station()}
 if action == 'publish':
-    values = {'weather_publisher': json.loads(Path('tmp/publisher.json').read_text()), 'weather_station': load_station()}
+    values['weather_publisher'] = json.loads(Path('tmp/publisher.json').read_text())
 else:
-    values = {'weather_gateway': os.environ['WEATHER_GATEWAY_URL']}
+    values['weather_gateway'] = os.environ['WEATHER_GATEWAY_URL']
     if action == 'deploy':
-        values.update(weather_station=load_station(), weather_archive_interval=ARCHIVE_INTERVAL)
+        values['weather_archive_interval'] = ARCHIVE_INTERVAL
 Path(sys.argv[1]).write_text(json.dumps(values))
 PY
 printf -v ssh_args '%q ' "${ssh_options[@]}"
