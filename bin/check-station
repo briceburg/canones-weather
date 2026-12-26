@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check the public station feed or Weather Underground's latest report."""
+"""Check the public station feed or receipt by a weather network."""
 
 import argparse
 import json
 import math
 import os
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -54,8 +55,8 @@ def audit(rows):
         print("::warning::Temperature changed by more than 10 °C in one interval")
 
 
-def fresh_time(timestamp, config):
-    observed = instant(timestamp).astimezone(timezone.utc)
+def fresh_time(observed, config):
+    observed = observed.astimezone(timezone.utc)
     age = datetime.now(timezone.utc) - observed
     if not -STEP <= age <= timedelta(minutes=config["stale_after_minutes"]):
         raise ValueError(f"Stale or future observation at {observed}")
@@ -73,15 +74,30 @@ def check_wu(config):
         raise ValueError(f"WU observation unavailable ({getattr(error, 'code', type(error).__name__)})") from None
     if report["stationID"] != station:
         raise ValueError("Unexpected WU station")
-    print(f"Weather Underground received {station} observation for {fresh_time(report['obsTimeUtc'], config)}")
+    observed = fresh_time(instant(report["obsTimeUtc"]), config)
+    print(f"Weather Underground received {station} observation for {observed}")
     if report.get("qcStatus") == 0:
         print("::warning::Weather Underground flagged this observation for review")
+
+
+def check_cwop(config):
+    station = os.environ["WEATHER_CWOP_ID"]
+    query = urlencode(dict(call=station, last=1))
+    with urlopen(f"http://www.findu.com/cgi-bin/wxxml.cgi?{query}", timeout=10) as response:
+        root = ET.fromstring(response.read(16384))
+    if root.findtext("call") != station:
+        raise ValueError("Unexpected CWOP station")
+    latest = max((node.text for node in root.findall("weatherReport/timeReceived") if node.text), default=None)
+    if not latest:
+        raise ValueError("No CWOP reports at FindU in the last hour")
+    received = datetime.strptime(latest, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    print(f"FindU received {station} at {fresh_time(received, config)}")
 
 
 def check(config, daily):
     feed = public_feed(config["environments"]["prod"]["data"])
     current = feed["current.json"]
-    observed = fresh_time(current["observed_at"], config)
+    observed = fresh_time(instant(current["observed_at"]), config)
     local = observed.astimezone(ZONE)
     for cadence, boundary in (
         ("hourly", observed.replace(minute=0, second=0, microsecond=0)),
@@ -117,17 +133,20 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--daily", action="store_true", help="also review the last day of measurements")
     mode.add_argument("--wu", action="store_true", help="check Weather Underground receipt only")
+    mode.add_argument("--cwop", action="store_true", help="check CWOP receipt at FindU only")
     args = parser.parse_args()
     config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
-    # Retry once across an upload or a transient HTTP failure.
+    # FindU limits XML queries to one per station every five minutes.
     for attempt in range(2):
         try:
             if args.wu:
                 check_wu(config)
+            elif args.cwop:
+                check_cwop(config)
             else:
                 check(config, args.daily)
             break
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            if attempt:
+        except (OSError, HTTPException, ET.ParseError, ValueError, TypeError, KeyError) as error:
+            if attempt or args.cwop:
                 raise SystemExit(f"Station health check failed: {error}") from error
             sleep(10)

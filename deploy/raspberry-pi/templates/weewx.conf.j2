@@ -83,6 +83,7 @@ log_failure = True
         enable = {{ weather_cwop }}
 {% if weather_cwop %}
         station = {{ lookup('env', 'WEATHER_CWOP_ID') }}
+        post_interval = {{ weather_archive_interval }}
         passcode = {{ lookup('env', 'WEATHER_CWOP_PASSCODE', default='-1') }}
 {% endif %}
 
