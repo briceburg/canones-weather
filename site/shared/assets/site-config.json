@@ -1,6 +1,5 @@
 {
   "default_mode": "sample",
-  "stale_after_minutes": 15,
   "environments": {
     "prod": {
       "hub": "https://weather.iceburg.net",

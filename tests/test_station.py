@@ -16,6 +16,16 @@ from canones_weather.site import build_site, check_pages_history
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def test_slower_publishing_keeps_five_minute_chart_resolution(tmp_path, monkeypatch):
+    settings = station.load_station() | {"publish_interval_minutes": 15}
+    monkeypatch.setattr(station, "METADATA_PATH", tmp_path / "station.json")
+    station.METADATA_PATH.write_text(json.dumps(settings))
+    build_site(ROOT, tmp_path / "site")
+    config = json.loads((tmp_path / "site/canones/assets/site-config.json").read_bytes())
+    assert config["stale_after_minutes"] == 25
+    assert config["history"]["interval_seconds"] == 300
+
+
 def test_station_pages_waits_for_history_from_current_dataset(monkeypatch, feed):
     monkeypatch.setenv("CF_PAGES", "1")
     monkeypatch.setenv("CF_PAGES_BRANCH", "main")

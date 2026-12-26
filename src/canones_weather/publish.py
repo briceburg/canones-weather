@@ -269,7 +269,7 @@ def publish(config, *, state_dir):
             nonlocal uploaded
             body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
             if name.startswith("history/"):
-                body = gzip.compress(body, compresslevel=6, mtime=0)
+                body = gzip.compress(body, compresslevel=8, mtime=0)
                 condition = {**condition, "ContentEncoding": "gzip"}
             client.put_object(
                 Bucket=bucket,

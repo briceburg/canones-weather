@@ -58,6 +58,9 @@ def load_station():
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", station["id"]):
         raise ValueError("Station ID must be a lowercase identifier, independent of its display name")
     ZoneInfo(station["timezone"])
+    interval = station.get("publish_interval_minutes")
+    if type(interval) is not int or interval not in (5, 10, 15, 20, 30, 60):
+        raise ValueError("publish_interval_minutes must be 5, 10, 15, 20, 30 or 60")
     for key, low, high in (
         ("latitude", -90, 90),
         ("longitude", -180, 180),
@@ -69,6 +72,11 @@ def load_station():
         if type(value) not in (int, float) or not low <= value <= high or not math.isfinite(value):
             raise ValueError(f"Invalid station {key}")
     return station
+
+
+def feed_stale_minutes(station):
+    """Allow two extra archive intervals for publication and browser refresh."""
+    return station["publish_interval_minutes"] + 2 * ARCHIVE_INTERVAL // 60
 
 
 def station_identity(station):
