@@ -7,7 +7,7 @@ import math
 import os
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
 from time import sleep
@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from canones_weather.site import public_feed  # noqa: E402
 from canones_weather.station import ARCHIVE_INTERVAL, HISTORY_FILES, instant, load_station  # noqa: E402
 
+CONFIG = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
+MAX_AGE = timedelta(minutes=CONFIG["stale_after_minutes"])
 STEP = timedelta(seconds=ARCHIVE_INTERVAL)
 ZONE = ZoneInfo(load_station()["timezone"])
 
@@ -55,15 +57,14 @@ def audit(rows):
         print("::warning::Temperature changed by more than 10 °C in one interval")
 
 
-def fresh_time(observed, config):
-    observed = observed.astimezone(timezone.utc)
-    age = datetime.now(timezone.utc) - observed
-    if not -STEP <= age <= timedelta(minutes=config["stale_after_minutes"]):
+def fresh_time(observed):
+    observed = observed.astimezone(UTC)
+    if not -STEP <= datetime.now(UTC) - observed <= MAX_AGE:
         raise ValueError(f"Stale or future observation at {observed}")
     return observed
 
 
-def check_wu(config):
+def check_wu():
     station = os.environ["WEATHER_WU_ID"]
     query = urlencode(dict(stationId=station, apiKey=os.environ["WEATHER_WU_API_KEY"], format="json", units="m"))
     try:
@@ -74,30 +75,30 @@ def check_wu(config):
         raise ValueError(f"WU observation unavailable ({getattr(error, 'code', type(error).__name__)})") from None
     if report["stationID"] != station:
         raise ValueError("Unexpected WU station")
-    observed = fresh_time(instant(report["obsTimeUtc"]), config)
+    observed = fresh_time(instant(report["obsTimeUtc"]))
     print(f"Weather Underground received {station} observation for {observed}")
     if report.get("qcStatus") == 0:
         print("::warning::Weather Underground flagged this observation for review")
 
 
-def check_cwop(config):
+def check_cwop():
     station = os.environ["WEATHER_CWOP_ID"]
     query = urlencode(dict(call=station, last=1))
     with urlopen(f"http://www.findu.com/cgi-bin/wxxml.cgi?{query}", timeout=10) as response:
         root = ET.fromstring(response.read(16384))
     if root.findtext("call") != station:
         raise ValueError("Unexpected CWOP station")
-    latest = max((node.text for node in root.findall("weatherReport/timeReceived") if node.text), default=None)
-    if not latest:
-        raise ValueError("No CWOP reports at FindU in the last hour")
-    received = datetime.strptime(latest, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
-    print(f"FindU received {station} at {fresh_time(received, config)}")
+    latest = max((node.text or "" for node in root.findall("weatherReport/timeReceived")), default="")
+    if len(latest) != 14 or not latest.isdecimal():
+        raise ValueError("Missing or malformed FindU receipt time")
+    received = datetime.strptime(latest, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+    print(f"FindU received {station} at {fresh_time(received)}")
 
 
-def check(config, daily):
-    feed = public_feed(config["environments"]["prod"]["data"])
+def check_feed(daily):
+    feed = public_feed(CONFIG["environments"]["prod"]["data"])
     current = feed["current.json"]
-    observed = fresh_time(instant(current["observed_at"]), config)
+    observed = fresh_time(instant(current["observed_at"]))
     local = observed.astimezone(ZONE)
     for cadence, boundary in (
         ("hourly", observed.replace(minute=0, second=0, microsecond=0)),
@@ -135,16 +136,15 @@ if __name__ == "__main__":
     mode.add_argument("--wu", action="store_true", help="check Weather Underground receipt only")
     mode.add_argument("--cwop", action="store_true", help="check CWOP receipt at FindU only")
     args = parser.parse_args()
-    config = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
     # FindU limits XML queries to one per station every five minutes.
     for attempt in range(2):
         try:
             if args.wu:
-                check_wu(config)
+                check_wu()
             elif args.cwop:
-                check_cwop(config)
+                check_cwop()
             else:
-                check(config, args.daily)
+                check_feed(args.daily)
             break
         except (OSError, HTTPException, ET.ParseError, ValueError, TypeError, KeyError) as error:
             if attempt or args.cwop:

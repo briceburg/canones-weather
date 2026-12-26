@@ -46,12 +46,11 @@ The included read-only tool retrieves observations and sensor information from a
 GW3000 on your network. Install [uv](https://docs.astral.sh/uv/), then:
 
 ```sh
-cp .env.example .env
+test -e .env || install -m 600 .env.example .env
 ```
 
-Set `WEATHER_GATEWAY_URL` in your local `.env` to the gateway's HTTP(S) origin,
-preferably using a local DNS name. Keep deployment addresses in `.env`;
-`.env.example` documents the configuration keys without personal values. Then run:
+Set `WEATHER_GATEWAY_URL` in your private `.env` to the gateway's HTTP(S) origin,
+preferably using a local DNS name. Then run:
 
 ```sh
 uv run --env-file .env canones-weather
