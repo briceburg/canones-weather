@@ -190,6 +190,8 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
         return value
 
     monkeypatch.setattr(recover, "download", download)
+    now = START + 7200
+    monkeypatch.setattr(recover.time, "time", lambda: now)
     result = recover.run(config, dry_run=True)
     assert result["inserted"] == 0
     assert result["candidates"] == 2
@@ -202,7 +204,13 @@ def test_failed_sd_file_retains_validated_cache_and_defers_its_month(tmp_path, m
     assert {path.name: path.read_bytes() for path in (tmp_path / "recovery").glob("*.csv")} == original
     bodies["202611A.csv"] = sd_file([(START, {})])
     assert recover.run(config)["inserted"] == 2
-    assert recover.run(config)["inserted"] == 0
+    assert not recover.run(config)["deferred"]
+    # A late SD file is visible to previews immediately and to the next day's scan.
+    bodies["202611C.csv"] = sd_file([(START + 900, {})])
+    assert recover.run(config)["deferred"]
+    assert recover.run(config, dry_run=True)["candidates"] == 1
+    now += 86400
+    assert recover.run(config)["inserted"] == 1
     with recover.RecoveryManager.open(database) as manager:
         assert manager.getRecord(START + 300)["extraTemp1"] == pytest.approx(-5)
         assert manager.getRecord(START + 300)["extraHumid1"] == 49

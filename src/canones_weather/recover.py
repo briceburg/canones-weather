@@ -259,16 +259,28 @@ def run(config, *, dry_run=False):
                 boundary = {}
             if boundary and boundary["generation_started_at"] == generation:
                 first = min(first, int(instant(boundary["previous_at"]).timestamp()))
-        missing = missing_intervals(manager.genSql, first, manager.last_timestamp, time.time())
+        now = time.time()
+        missing = missing_intervals(manager.genSql, first, manager.last_timestamp, now)
+        # Only a clean scan with no candidates can defer the same old gaps until tomorrow UTC.
+        receipt = cache / "checked-gaps"
+        digest = None
+        if missing and not dry_run and max(missing) <= now - 3600:
+            identity = [host, generation, int(now // 86400), sorted(missing)]
+            digest = hashlib.sha256(json.dumps(identity).encode()).digest()
+        deferred = digest is not None and receipt.exists() and receipt.read_bytes() == digest
 
         def read_file(name):
             base = f"http://{host}" if name == "get_sdmmc_info" else f"http://{address.hostname}:81"
             return download(f"{base}/{name}")
 
-        records, failures, off_grid_minutes = read_candidates(read_file, missing, zone, cache=cache)
+        pending = set() if deferred else missing
+        records, failures, off_grid_minutes = read_candidates(read_file, pending, zone, cache=cache)
         inserted = 0 if dry_run else apply_recovery(manager, records)
+        if digest and not (deferred or records or failures):
+            receipt.write_bytes(digest)
         return {
             "missing": len(missing),
+            "deferred": deferred,
             "candidates": len(records),
             "inserted": inserted,
             "failed_files": failures,
