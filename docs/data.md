@@ -108,9 +108,9 @@ contain the complete SQLite database.
 ## Serving and freshness
 
 Serve JSON with `Content-Type: application/json` and public-read CORS. The
-publisher checks for changed content every five minutes and publishes changed
-history files before `current.json`. The five-minute snapshot and the current
-observation share a watermark. Hourly and daily snapshots have independent
+publisher writes changed history files before `current.json` on the
+[station schedule](../deploy/raspberry-pi/README.md#publish-to-r2). Recent
+history and the current observation share a watermark. Hourly and daily snapshots have independent
 watermarks, and a recovery can change either file without advancing its
 watermark. The dashboard revalidates the current observation and active chart
 feed separately and keeps the last validated data for each. A reload revalidates
@@ -120,9 +120,9 @@ the displayed files and can pick up published gap repairs.
 sample/live modes plus local Pi snapshots. Production defaults to live data;
 local previews default to samples. Current and history feeds must match the
 selected mode. Live mode rejects sample envelopes and never silently substitutes
-sample data. An observation older than 15 minutes is labeled
-last-known data. Future timestamps are flagged. If a refresh fails, the previous
-observation retains its original timestamp.
+sample data. The dashboard labels observations older than the publishing
+interval plus ten minutes as last-known data. Future timestamps are flagged.
+If a refresh fails, the previous observation retains its original timestamp.
 
 Dated detail can span collector generations within the same station and
 verification status. Keep verified and unverified archives separate.

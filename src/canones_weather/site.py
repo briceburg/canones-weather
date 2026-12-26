@@ -147,6 +147,7 @@ def build_site(repo_root, output_root):
         config_path = target / "assets/site-config.json"
         config = json.loads(config_path.read_text())
         config["station"] = metadata.station_identity(station)
+        config["stale_after_minutes"] = metadata.feed_stale_minutes(station)
         config["history"] = {
             "schema_version": metadata.SCHEMA_VERSION,
             "detail_fields": [field[0] for field in metadata.HISTORY_FIELDS],

@@ -31,16 +31,13 @@ samples wind every two seconds and transmits about every 8.8 seconds. The
 reports the latest wind and a rolling gust. Polls can repeat a report. Wind
 statistics summarize gateway readings and cannot recover every sensor sample.
 
-The publisher checks for changed public snapshots every five minutes,
-independently of website deployments. See the [public data contract](data.md)
-for each snapshot's cadence.
-
 ## Satellite backhaul
 
-Budget **64 kbit/s of available throughput in each direction** for the
-five-minute publisher. It reads previous objects before uploading changes.
-Measure peak traffic at local midnight when all history tiers can change.
-Allow extra time for initial uploads and outage recovery.
+Secco Spring publishes every five minutes. Budget **64 kbit/s in each direction**.
+The Pi reads previous R2 objects before uploading changes. A [longer publishing
+interval](../deploy/raspberry-pi/README.md#publish-to-r2) reduces monthly traffic
+but barely changes the hourly peak. Allow extra time for initial uploads,
+local midnight and outage recovery.
 
 ## Sensor mapping
 

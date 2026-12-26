@@ -19,12 +19,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from canones_weather.site import public_feed  # noqa: E402
-from canones_weather.station import ARCHIVE_INTERVAL, HISTORY_FILES, instant, load_station  # noqa: E402
+from canones_weather.station import ARCHIVE_INTERVAL, HISTORY_FILES, feed_stale_minutes, instant, load_station  # noqa: E402
 
 CONFIG = json.loads((ROOT / "site/shared/assets/site-config.json").read_text())
-MAX_AGE = timedelta(minutes=CONFIG["stale_after_minutes"])
+STATION = load_station()
+FEED_MAX_AGE = timedelta(minutes=feed_stale_minutes(STATION))
 STEP = timedelta(seconds=ARCHIVE_INTERVAL)
-ZONE = ZoneInfo(load_station()["timezone"])
+ZONE = ZoneInfo(STATION["timezone"])
 
 
 # Broad review thresholds for this site, never corrections to observations.
@@ -57,9 +58,9 @@ def audit(rows):
         print("::warning::Temperature changed by more than 10 °C in one interval")
 
 
-def fresh_time(observed):
+def fresh_time(observed, max_age=3 * STEP):
     observed = observed.astimezone(UTC)
-    if not -STEP <= datetime.now(UTC) - observed <= MAX_AGE:
+    if not -STEP <= datetime.now(UTC) - observed <= max_age:
         raise ValueError(f"Stale or future observation at {observed}")
     return observed
 
@@ -98,7 +99,7 @@ def check_cwop():
 def check_feed(daily):
     feed = public_feed(CONFIG["environments"]["prod"]["data"])
     current = feed["current.json"]
-    observed = fresh_time(instant(current["observed_at"]))
+    observed = fresh_time(instant(current["observed_at"]), FEED_MAX_AGE)
     local = observed.astimezone(ZONE)
     for cadence, boundary in (
         ("hourly", observed.replace(minute=0, second=0, microsecond=0)),

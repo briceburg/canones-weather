@@ -117,6 +117,13 @@ Pi, see [outage recovery](../../docs/disaster-recovery.md).
 
 ## Publish to R2
 
+Set `publish_interval_minutes` in [station.json](../../src/canones_weather/station.json)
+to 5, 10, 15, 20, 30 or 60. At 15 minutes each update normally adds three
+five-minute observations to history. The dashboard flags data older than 25 minutes.
+Gateway polling, local archiving, WU and CWOP keep their own schedules.
+For an interval-only change, rebuild the sites and run `bin/pi publish` to
+update the timer without restarting the collector.
+
 Create an R2 Object Read & Write credential restricted to `canones-weather`.
 Save these settings in `tmp/r2-publisher.env` with mode `0600`; `tmp/` is
 ignored by Git:
